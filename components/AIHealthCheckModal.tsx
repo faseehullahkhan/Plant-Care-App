@@ -115,19 +115,19 @@ export const AIHealthCheckModal: React.FC<AIHealthCheckModalProps> = ({ plant, r
     reportText += `- Score: ${reportData.healthScore}/100\n`;
     reportText += `- Assessment: ${reportData.overallAssessment}\n`;
 
-    if (reportData.positiveSigns?.length > 0) {
+    if ((reportData.positiveSigns?.length ?? 0) > 0) {
         reportText += `\nWhat's Going Well:\n`;
-        reportText += reportData.positiveSigns.map(s => `• ${s}`).join('\n');
+        reportText += (reportData.positiveSigns ?? []).map(s => `• ${s}`).join('\n');
     }
 
-    if (reportData.potentialIssues?.length > 0) {
+    if ((reportData.potentialIssues?.length ?? 0) > 0) {
         reportText += `\n\nPotential Issues:\n`;
-        reportText += reportData.potentialIssues.map(i => `• ${i.issue}: ${i.possibleCause}`).join('\n');
+        reportText += (reportData.potentialIssues ?? []).map(i => `• ${i.issue}: ${i.possibleCause}`).join('\n');
     }
 
-    if (reportData.recommendations?.length > 0) {
+    if ((reportData.recommendations?.length ?? 0) > 0) {
          reportText += `\n\nRecommendations:\n`;
-         reportText += reportData.recommendations.map(r => `• ${r}`).join('\n');
+         reportText += (reportData.recommendations ?? []).map(r => `• ${r}`).join('\n');
     }
 
     const newNotes = `${reportText}\n\n${plant.notes || ''}`.trim();
@@ -252,18 +252,18 @@ export const AIHealthCheckModal: React.FC<AIHealthCheckModalProps> = ({ plant, r
                 
                 {/* Details Section */}
                 <div className="space-y-4">
-                    {reportData.recommendations?.length > 0 && (
+                    {(reportData.recommendations?.length ?? 0) > 0 && (
                          <ReportCard title="Care Recommendations" icon={<SparklesIcon className="w-6 h-6 text-purple-500"/>}>
                             <ol className="list-decimal list-inside space-y-2 text-gray-600 dark:text-gray-400">
-                               {reportData.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
+                               {(reportData.recommendations ?? []).map((rec, i) => <li key={i}>{rec}</li>)}
                             </ol>
                         </ReportCard>
                     )}
 
-                    {reportData.potentialIssues?.length > 0 && (
+                    {(reportData.potentialIssues?.length ?? 0) > 0 && (
                         <ReportCard title="Potential Issues to Watch" icon={<WarningIcon className="w-6 h-6 text-yellow-500"/>}>
                             <ul className="space-y-2 text-gray-600 dark:text-gray-400">
-                                {reportData.potentialIssues.map((item, i) => (
+                                {(reportData.potentialIssues ?? []).map((item, i) => (
                                     <li
                                         key={i}
                                         onMouseEnter={() => setHighlightedIssueIndex(i)}
@@ -278,10 +278,10 @@ export const AIHealthCheckModal: React.FC<AIHealthCheckModalProps> = ({ plant, r
                         </ReportCard>
                     )}
 
-                    {reportData.positiveSigns?.length > 0 && (
+                    {(reportData.positiveSigns?.length ?? 0) > 0 && (
                         <ReportCard title="What's Going Well" icon={<CheckIcon className="w-6 h-6 text-green-500"/>}>
                             <ul className="list-disc list-inside space-y-1 text-gray-600 dark:text-gray-400">
-                                {reportData.positiveSigns.map((sign, i) => <li key={i}>{sign}</li>)}
+                                {(reportData.positiveSigns ?? []).map((sign, i) => <li key={i}>{sign}</li>)}
                             </ul>
                         </ReportCard>
                     )}

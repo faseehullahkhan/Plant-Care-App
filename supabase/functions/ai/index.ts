@@ -193,28 +193,44 @@ function cleanText(value: unknown, max = 100): string {
   return value.trim().slice(0, max);
 }
 
+// Gemini's free tier is sometimes overloaded (503), occasionally rambles until its answer is cut off
+// (broken JSON), and once in a while just hangs. Each try gets a time limit and a length cap;
+// a failed try is retried, and the last try goes to a backup model.
+const FALLBACK_MODEL = Deno.env.get("AI_FALLBACK_MODEL") ?? "gemini-3.5-flash";
+const ATTEMPT_TIMEOUT_MS = 25_000;
+const MAX_ATTEMPTS = 3;
+
 async function generateJson(contents: unknown, schema: unknown) {
-  for (let attempt = 1; ; attempt++) {
+  let lastStatus = 0;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const model = attempt === MAX_ATTEMPTS && FALLBACK_MODEL ? FALLBACK_MODEL : AI_MODEL;
     try {
       const res = await ai.models.generateContent({
-        model: AI_MODEL,
+        model,
         // deno-lint-ignore no-explicit-any
         contents: contents as any,
-        config: { responseMimeType: "application/json", responseSchema: schema },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: schema,
+          temperature: 0.4,
+          maxOutputTokens: 4096,
+          abortSignal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+        },
       });
-      return JSON.parse((res.text ?? "").trim());
+      const text = (res.text ?? "").trim();
+      if (!text) throw Object.assign(new Error("Empty AI answer"), { status: 502 });
+      return JSON.parse(text); // a cut-off answer throws here and is retried
     } catch (err) {
       // deno-lint-ignore no-explicit-any
       const status = (err as any)?.status ?? 0;
-      if ((status === 503 || status === 500) && attempt < 3) {
-        await wait(1000 * 2 ** (attempt - 1));
-        continue;
-      }
       if (status === 429) throw new UserError("The free AI limit is used up for now. Please wait a minute and try again.", 429);
-      if (status === 503) throw new UserError("The AI is very busy right now. Please try again in a minute.", 503);
-      throw err;
+      if (status !== 404) lastStatus = status; // 404 = backup model not available, keep the first reason
+      console.error(`AI attempt ${attempt} (${model}) failed:`, status || (err as Error)?.name, (err as Error)?.message?.slice(0, 200));
+      if (attempt < MAX_ATTEMPTS) await wait(800 * attempt);
     }
   }
+  if (lastStatus === 503) throw new UserError("The AI is very busy right now. Please try again in a minute.", 503);
+  throw new UserError("The AI didn't answer properly this time. Please try again.", 502);
 }
 
 // ---------------- Actions ----------------
