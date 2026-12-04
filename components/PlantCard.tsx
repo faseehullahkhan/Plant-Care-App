@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useRef } from 'react';
 import { Plant } from '../types';
-import { WaterDropIcon, SunIcon, ThermometerIcon, SparklesIcon, TrashIcon, CalendarIcon, WarningIcon, ClockIcon, PencilIcon, DocumentTextIcon, ChartBarIcon, HeartbeatIcon, ChartPieIcon } from './Icons';
+import { WaterDropIcon, SunIcon, ThermometerIcon, SparklesIcon, TrashIcon, CalendarIcon, WarningIcon, ClockIcon, PencilIcon, DocumentTextIcon, ChartBarIcon, HeartbeatIcon, ChartPieIcon, LeafIcon } from './Icons';
 import { WateringChart } from './WateringChart';
 
 interface PlantCardProps {
@@ -126,14 +126,20 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
         </div>
       )}
       
-      <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-lg hover:shadow-2xl dark:shadow-black/20 overflow-hidden flex flex-col transition-all duration-500 transform hover:-translate-y-2 group ${cardBorderClass}`}>
+      <div className={`spotlight h-full bg-white dark:bg-slate-800 rounded-[24px] border border-gray-200/70 dark:border-slate-700 shadow-md hover:shadow-lg dark:shadow-black/20 overflow-hidden flex flex-col transition-all duration-300 transform hover:-translate-y-1.5 group ${cardBorderClass}`}>
         <div 
             className="cursor-pointer"
             onClick={onViewDetails}
             aria-label={`View details for ${plant.nickname || plant.name}`}
         >
             <div className="relative">
-                <img src={plant.imageUrl} alt={plant.name} className="w-full h-48 object-cover" />
+                {plant.imageUrl ? (
+                  <img src={plant.imageUrl} alt={plant.name} className="w-full h-48 object-cover" />
+                ) : (
+                  <div className="w-full h-48 flex items-center justify-center bg-gradient-to-br from-green-50 to-gray-100 dark:from-slate-700 dark:to-slate-800">
+                    <LeafIcon className="w-14 h-14 text-green-600/40" />
+                  </div>
+                )}
                 <div className="absolute top-2 right-2">
                 <button 
                     onClick={(e) => { e.stopPropagation(); setIsDeleteConfirmVisible(true); }}
@@ -265,21 +271,22 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
                 </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-3" onClick={(e) => e.stopPropagation()}>
+            {/* Pill buttons: light outline for the everyday action, dark "ink" for the AI action */}
+            <div className="mt-6 grid grid-cols-2 gap-2" onClick={(e) => e.stopPropagation()}>
                 <button
-                onClick={() => onWater(plant.id)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 border border-green-600 text-green-600 dark:text-green-400 dark:border-green-500 font-semibold rounded-lg hover:bg-green-600 hover:text-white dark:hover:bg-green-500 dark:hover:text-white focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300"
+                  onClick={() => onWater(plant.id)}
+                  className="w-full h-11 flex items-center justify-center gap-1.5 px-3 text-[13px] font-bold whitespace-nowrap rounded-full bg-[#F5F8F4] dark:bg-slate-700 text-gray-800 dark:text-gray-100 border border-gray-300/80 dark:border-slate-600 shadow-sm hover:border-green-600 hover:text-green-700 dark:hover:text-green-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 transition-colors duration-200"
                 >
-                <WaterDropIcon className="w-5 h-5" />
-                Watered
+                  <WaterDropIcon className="w-4 h-4 shrink-0 text-sky-600" />
+                  Watered
                 </button>
                 <button
-                    onClick={handleHealthCheckClick}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all duration-300"
-                    title="Upload a new photo for a detailed health analysis"
-                    >
-                    <HeartbeatIcon className="w-5 h-5" />
-                    AI Health Check
+                  onClick={handleHealthCheckClick}
+                  className="w-full h-11 flex items-center justify-center gap-1.5 px-3 text-[13px] font-bold whitespace-nowrap rounded-full bg-indigo-600 text-[#F5F8F4] shadow-md hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 transition-colors duration-200"
+                  title="AI health check: upload a new photo for a detailed health analysis"
+                >
+                  <HeartbeatIcon className="w-4 h-4 shrink-0 text-green-300" />
+                  Checkup
                 </button>
             </div>
         </div>

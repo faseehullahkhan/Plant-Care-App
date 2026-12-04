@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { LeafIcon } from '../Icons';
+import { LogoMark } from '../Logo';
+import { SKY, phaseFor } from '../DaylightHero';
+import { APP_NAME, APP_TAGLINE } from '../../config';
 import { LoginForm } from './LoginForm';
 import { SignUpForm } from './SignUpForm';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
@@ -25,15 +27,19 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 dark:bg-gray-900 p-4 animate-fade-in">
+    <div
+      className="min-h-screen flex flex-col items-center justify-center p-4 animate-fade-in"
+      style={{ background: SKY[phaseFor(new Date().getHours())].bg }}
+    >
         <div className="mx-auto w-full max-w-md">
-            <div className="flex justify-center items-center gap-3 mb-6">
-                <LeafIcon className="w-10 h-10 text-green-600" />
-                <h1 className="text-3xl font-bold text-gray-800 dark:text-gray-100 tracking-tight">
-                    Plant Care
+            <div className="flex justify-center items-center gap-3 mb-6 mx-auto w-fit px-5 py-2 rounded-full bg-white/80 backdrop-blur border border-white/60 shadow-md">
+                <LogoMark className="w-9 h-9" />
+                <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">
+                    {APP_NAME}
                 </h1>
             </div>
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-lg p-6 sm:p-8">
+            <p className="text-center font-semibold text-gray-900/80 -mt-2 mb-6">{APP_TAGLINE}</p>
+            <div className="bg-white/95 dark:bg-slate-800/95 backdrop-blur rounded-[28px] shadow-2xl border border-white/70 dark:border-slate-700 p-6 sm:p-8">
                 {renderView()}
             </div>
         </div>

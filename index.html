@@ -3,16 +3,92 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/app-icon.svg" />
+    <meta name="theme-color" content="#EEF3EC" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Virtual Plant Care Dashboard</title>
+    <title>Peave — Every patta matters</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
+      /* ================= Peave "Daylight" design system =================
+         Mist  #EEF3EC  base          Paper #FFFFFF  cards
+         Ink   #0E1A13  text/dark UI  Chlorophyll #1E9E57 → Lime #C4F05A  accent gradient
+         Sun   #FFB23F  warmth, warnings, time of day                                   */
+      :root { --chloro: linear-gradient(120deg, #13804A 0%, #1E9E57 45%, #8FD14F 85%, #C4F05A 100%); }
       body {
-        font-family: 'Poppins', sans-serif;
+        font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        background: #EEF3EC;
+        color: #0E1A13;
       }
+      html.dark body { background: #0A120D; color: #E8EFE9; }
+      /* Faint leaf-vein texture: a fine dot grid, like a botanist's specimen sheet */
+      body::before {
+        content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+        background-image: radial-gradient(rgba(14, 26, 19, 0.07) 1px, transparent 1px);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(to bottom, black, transparent 70%);
+      }
+      html.dark body::before { background-image: radial-gradient(rgba(232, 239, 233, 0.06) 1px, transparent 1px); }
+      #root { position: relative; z-index: 1; }
+
+      /* Display type: Bricolage Grotesque, tight and confident */
+      h1, h2, .font-display { font-family: 'Bricolage Grotesque', 'Manrope', sans-serif; letter-spacing: -0.035em; }
+      h1.text-3xl, h2.text-3xl, h2.text-4xl, h1.text-4xl, h2.text-2xl { font-weight: 800; }
+
+      /* Every button and button-like link is a pill */
+      button.rounded-lg, a.rounded-lg, button.rounded-md, a.rounded-md { border-radius: 9999px; }
+
+      /* Primary buttons fill with chlorophyll on hover */
+      button.bg-green-600, a.bg-green-600 { position: relative; overflow: hidden; isolation: isolate; transition: transform .2s ease, box-shadow .3s ease; }
+      button.bg-green-600::after, a.bg-green-600::after {
+        content: ''; position: absolute; inset: 0; z-index: -1; background: var(--chloro);
+        transform: translateX(-101%); transition: transform .45s cubic-bezier(.2,.8,.2,1);
+      }
+      button.bg-green-600:hover:not(:disabled)::after, a.bg-green-600:hover::after { transform: translateX(0); }
+      button.bg-green-600:hover:not(:disabled), a.bg-green-600:hover { box-shadow: 0 10px 28px -8px rgba(30, 158, 87, .55) !important; }
+      button.bg-green-600:hover:not(:disabled) { background-color: #1E9E57 !important; }
+      /* Dark "ink" buttons glow green on hover */
+      button.bg-indigo-600 { transition: box-shadow .3s ease, transform .2s ease, background-color .2s; }
+      button.bg-indigo-600:hover:not(:disabled) { box-shadow: 0 0 0 3px rgba(196, 240, 90, .35), 0 12px 30px -10px rgba(30, 158, 87, .6) !important; }
+      button:active:not(:disabled) { transform: scale(.97); }
+
+      /* Sunlight that follows the cursor on cards with .spotlight */
+      .spotlight { position: relative; }
+      .spotlight::before {
+        content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+        background: radial-gradient(380px circle at var(--mx, 50%) var(--my, -40%), rgba(255, 210, 110, .32), rgba(196, 240, 90, .12) 40%, transparent 65%);
+        opacity: 0; transition: opacity .35s ease;
+      }
+      .spotlight:hover::before { opacity: 1; }
+      .spotlight:hover { border-color: rgba(30, 158, 87, .45) !important; }
+
+      /* One orchestrated entrance: plant cards sprout in */
+      @keyframes sprout {
+        0%   { opacity: 0; transform: translateY(22px) scale(.94); transform-origin: bottom center; }
+        60%  { opacity: 1; transform: translateY(-3px) scale(1.01); }
+        100% { opacity: 1; transform: none; }
+      }
+      .sprout { animation: sprout .7s cubic-bezier(.2,.8,.2,1) both; }
+
+      /* Daylight hero: slow breathing glow of the sun/moon */
+      @keyframes breathe { 0%,100% { transform: translate(-50%,-50%) scale(1); opacity: .95; } 50% { transform: translate(-50%,-50%) scale(1.08); opacity: 1; } }
+      .sun-orb { animation: breathe 7s ease-in-out infinite; }
+      @keyframes drift { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+      .clouds { animation: drift 80s linear infinite; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .sprout, .sun-orb, .clouds { animation: none !important; }
+        button.bg-green-600::after { transition: none; }
+      }
+      :focus-visible { outline: 2px solid #1E9E57; outline-offset: 2px; }
+
+      /* Soft, warm shadows instead of grey ones */
+      .shadow-sm { box-shadow: 0 1px 2px rgba(14, 26, 19, 0.05), 0 2px 10px rgba(14, 26, 19, 0.04) !important; }
+      .shadow-md, .shadow { box-shadow: 0 1px 2px rgba(14, 26, 19, 0.06), 0 8px 24px -6px rgba(14, 26, 19, 0.10) !important; }
+      .shadow-lg { box-shadow: 0 2px 4px rgba(14, 26, 19, 0.05), 0 18px 40px -12px rgba(14, 26, 19, 0.18) !important; }
+      .shadow-2xl { box-shadow: 0 30px 70px -20px rgba(14, 26, 19, 0.35) !important; }
       /* Simple scrollbar styling for a more modern look */
       ::-webkit-scrollbar {
         width: 8px;
@@ -71,16 +147,6 @@
       .stagger-in > *:nth-child(7) { animation-delay: 0.35s; }
       .stagger-in > *:nth-child(8) { animation-delay: 0.4s; }
     </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
-    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.27.0"
-  }
-}
-</script>
 </head>
   <body class="bg-gray-50 dark:bg-gray-900 text-slate-800 dark:text-slate-200 antialiased transition-colors duration-500">
     <div id="root"></div>
@@ -95,8 +161,28 @@
         }
       })();
       // Tailwind config
+      // Peave colour system: Tailwind's grey/green/indigo names are re-mapped to warm cream,
+      // forest green and deep "ink", so every existing component picks up the new look.
       tailwind.config = {
         darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: { sans: ['Manrope', 'system-ui', 'sans-serif'] },
+            borderRadius: { lg: '14px', xl: '20px' },
+            colors: {
+              // cool mist-green neutrals (not cream)
+              gray:  { 50: '#F5F8F4', 100: '#EEF3EC', 200: '#DDE6DA', 300: '#C6D3C3', 400: '#93A592', 500: '#66786A', 600: '#4A5B4E', 700: '#334137', 800: '#1D2A21', 900: '#0E1A13' },
+              slate: { 50: '#F5F8F4', 100: '#EEF3EC', 200: '#DDE6DA', 300: '#C6D3C3', 400: '#93A592', 500: '#66786A', 600: '#3A4A3F', 700: '#243229', 800: '#16211A', 900: '#0E1712' },
+              // chlorophyll
+              green:   { 50: '#ECF9F0', 100: '#D3F2DE', 200: '#A9E5BF', 300: '#75D29A', 400: '#3FBA73', 500: '#1E9E57', 600: '#178A4A', 700: '#126E3C', 800: '#0F5631', 900: '#0B4026' },
+              emerald: { 50: '#ECF9F0', 100: '#D3F2DE', 200: '#A9E5BF', 300: '#75D29A', 400: '#3FBA73', 500: '#1E9E57', 600: '#178A4A', 700: '#126E3C', 800: '#0F5631', 900: '#0B4026' },
+              lime:    { 200: '#E6F9B8', 300: '#D6F58C', 400: '#C4F05A', 500: '#A9DB34' },
+              sun:     { 100: '#FFF1D6', 300: '#FFD27A', 400: '#FFB23F', 500: '#F2961B' },
+              // "ink": dark pill buttons
+              indigo:  { 100: '#DDE6DA', 300: '#93A592', 400: '#66786A', 500: '#334137', 600: '#0E1A13', 700: '#060D09', 800: '#030604' },
+},
+          },
+        },
       }
     </script>
     <script type="module" src="/index.tsx"></script>

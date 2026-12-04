@@ -15,6 +15,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({ onSwitchToLogin }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
   const [passwordStrength, setPasswordStrength] = useState<PasswordStrength>({ score: 0, label: 'Too short', color: ''});
   const { signup } = useAuth();
 
@@ -34,8 +35,10 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({ onSwitchToLogin }) => {
     setError('');
     setLoading(true);
     try {
-      await signup(name, email, password);
-      // Success state is handled by the parent App component
+      const { needsEmailConfirmation } = await signup(name, email, password);
+      // If Supabase needs the email confirmed first, show a "check your inbox" message.
+      // Otherwise the user is logged in and the App shows the dashboard.
+      if (needsEmailConfirmation) setCheckEmail(true);
     } catch (err: any) {
       console.error("Sign Up Error:", err);
       setError(err.message);
@@ -44,10 +47,25 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({ onSwitchToLogin }) => {
     }
   };
 
+  if (checkEmail) {
+    return (
+      <div className="animate-fade-in-up text-center">
+        <h2 className="text-2xl font-bold text-green-700 dark:text-green-300 mb-3">Check your email 📬</h2>
+        <p className="text-gray-600 dark:text-gray-400 mb-6">
+          We sent a confirmation link to <span className="font-semibold">{email}</span>. Click it, then log in.
+          (Check spam if you don't see it.)
+        </p>
+        <button onClick={onSwitchToLogin} className="w-full py-3 px-4 rounded-lg text-sm font-medium text-white bg-green-600 hover:bg-green-700">
+          &larr; Back to Log in
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade-in-up">
       <h2 className="text-2xl font-bold text-center text-gray-800 dark:text-gray-100 mb-1">Create Your Account</h2>
-      <p className="text-center text-gray-600 dark:text-gray-400 mb-6">Start your virtual garden today.</p>
+      <p className="text-center text-gray-600 dark:text-gray-400 mb-6">Start your Peave garden today.</p>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="name" className="block text-sm font-medium text-gray-700 dark:text-gray-300">

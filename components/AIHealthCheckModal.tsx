@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { HeartbeatIcon, XIcon, LoaderIcon, CheckIcon, WarningIcon, ClipboardCopyIcon, ShareIcon, DownloadIcon, SparklesIcon } from './Icons';
 import { AiHealthReport, Plant } from '../types';
-import { generateReportImage } from '../../utils/imageGenerator';
+import { generateReportImage } from '../utils/imageGenerator';
 
 interface AIHealthCheckModalProps {
   plant: Plant;

@@ -29,8 +29,10 @@ export const UpdateProfileForm: React.FC = () => {
 
         setLoading(true);
         try {
-            await updateUser(name, email);
-            setSuccess('Profile updated successfully!');
+            const { emailChangePending } = await updateUser(name, email);
+            setSuccess(emailChangePending
+                ? 'Saved! To change your email, click the confirmation link we sent to the new address.'
+                : 'Profile updated successfully!');
         } catch (err: any) {
             console.error("Update Profile Error:", err);
             setError(err.message);

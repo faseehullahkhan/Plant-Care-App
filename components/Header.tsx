@@ -3,10 +3,12 @@
 import React, { useState } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { LeafIcon, HomeIcon, CompassIcon, MoonIcon, ThemeSunIcon, UserIcon, LogoutIcon, SettingsIcon, MenuIcon, XIcon } from './Icons';
+import { LeafIcon, HomeIcon, CompassIcon, MoonIcon, ThemeSunIcon, UserIcon, LogoutIcon, SettingsIcon, MenuIcon, XIcon, SparklesIcon } from './Icons';
 import { User } from '../types';
+import { APP_NAME } from '../config';
+import { LogoMark } from './Logo';
 
-type Page = 'dashboard' | 'explore' | 'settings';
+type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 
 interface HeaderProps {
   onNavigate: (page: Page) => void;
@@ -19,13 +21,13 @@ const NavLink: React.FC<{
   icon: React.ReactNode;
   text: string;
 }> = ({ onClick, isActive, icon, text }) => {
-  const activeClasses = 'bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300';
-  const inactiveClasses = 'text-gray-600 dark:text-gray-400 hover:bg-green-50 dark:hover:bg-gray-800 hover:text-green-600 dark:hover:text-green-400';
+  const activeClasses = 'bg-gray-100 dark:bg-slate-700 text-gray-900 dark:text-white';
+  const inactiveClasses = 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white';
   
   return (
     <button
       onClick={onClick}
-      className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 ${isActive ? activeClasses : inactiveClasses}`}
+      className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold transition-colors duration-200 ${isActive ? activeClasses : inactiveClasses}`}
     >
       {icon}
       {text}
@@ -120,18 +122,19 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
 
   return (
     <>
-      <header className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-lg shadow-sm sticky top-0 z-20 transition-colors duration-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+      {/* Floating pill-shaped menu bar */}
+      <header className="sticky top-3 z-20 px-3 sm:px-6 lg:px-8 pt-3">
+        <div className="max-w-6xl mx-auto rounded-full bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg border border-gray-200/80 dark:border-slate-700 shadow-md px-3 sm:px-4">
+          <div className="flex items-center justify-between h-14">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
-                  <LeafIcon className="w-8 h-8 text-green-600" />
-                  <h1 className="hidden sm:block text-xl font-bold text-gray-800 dark:text-gray-100 tracking-tight">
-                  Plant Care
+                  <LogoMark className="w-9 h-9" />
+                  <h1 className="hidden sm:block text-xl font-extrabold text-gray-900 dark:text-gray-100">
+                  {APP_NAME}
                   </h1>
               </div>
               {currentUser && (
-                  <div className="hidden sm:flex items-center gap-2 border-l border-gray-200 dark:border-gray-700 ml-4 pl-4">
+                  <div className="hidden sm:flex items-center gap-1 ml-4">
                   <NavLink 
                       onClick={() => onNavigate('dashboard')}
                       isActive={currentPage === 'dashboard'}
@@ -144,6 +147,13 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
                       icon={<CompassIcon className="w-5 h-5" />}
                       text="Explore"
                   />
+                  <NavLink 
+                      onClick={() => onNavigate('nurseries')}
+                      isActive={currentPage === 'nurseries'}
+                      icon={<LeafIcon className="w-5 h-5" />}
+                      text="Nurseries"
+                  />
+
                   </div>
               )}
             </div>
@@ -155,6 +165,14 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
               >
                   {theme === 'light' ? <MoonIcon className="w-6 h-6" /> : <ThemeSunIcon className="w-6 h-6" />}
               </button>
+              {currentUser && (
+                <button
+                  onClick={() => onNavigate('plans')}
+                  className="hidden sm:inline-flex items-center gap-2 h-10 px-4 rounded-full bg-indigo-600 text-[#F5F8F4] text-sm font-bold shadow-md hover:bg-indigo-700 transition-colors"
+                >
+                  {currentPage === 'plans' ? 'Plans' : 'Upgrade'}
+                </button>
+              )}
               {currentUser && <UserMenu user={currentUser} onLogout={logout} onNavigate={onNavigate} />}
               {currentUser && (
                 <div className="sm:hidden">
@@ -181,9 +199,9 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
             <div className="fixed top-0 right-0 bottom-0 w-full max-w-xs bg-white dark:bg-slate-900 shadow-xl p-4 animate-slide-in-right">
                 <div className="flex items-center justify-between mb-8">
                     <div className="flex items-center gap-2">
-                        <LeafIcon className="w-7 h-7 text-green-600" />
-                        <h1 className="text-lg font-bold text-gray-800 dark:text-gray-100">
-                           Plant Care
+                        <LogoMark className="w-7 h-7" />
+                        <h1 className="text-lg font-extrabold text-gray-800 dark:text-gray-100">
+                           {APP_NAME}
                         </h1>
                     </div>
                     <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-slate-800">
@@ -200,6 +218,16 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
                         onClick={() => handleMobileNav('explore')}
                         icon={<CompassIcon className="w-6 h-6" />}
                         text="Explore"
+                    />
+                     <MobileNavLink 
+                        onClick={() => handleMobileNav('nurseries')}
+                        icon={<LeafIcon className="w-6 h-6" />}
+                        text="Nurseries"
+                    />
+                     <MobileNavLink 
+                        onClick={() => handleMobileNav('plans')}
+                        icon={<SparklesIcon className="w-6 h-6" />}
+                        text="Plans"
                     />
                      <MobileNavLink 
                         onClick={() => handleMobileNav('settings')}

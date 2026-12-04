@@ -1,375 +1,81 @@
-import { GoogleGenAI, Type, Modality } from "@google/genai";
-import type { Plant, ExplorePlant, AiCareTip, AiHealthReport } from '../types';
+// Talks to Peave's AI function on Supabase.
+// The Gemini key stays on the server; the browser only sends the user's login token.
+import { FunctionsHttpError } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import type { Plant, ExplorePlant, AiCareTip, AiHealthReport, PlantCareProfile, PlantIdentification } from '../types';
 
-if (!process.env.API_KEY) {
-  throw new Error("API_KEY environment variable not set");
+type ImageData = { data: string; mimeType: string };
+
+async function callAi<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('ai', { body: { action, ...payload } });
+  if (error) {
+    // The function sends a friendly { error: "..." } message; show it to the user if we can.
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null);
+      throw new Error(body?.error || 'The AI request failed. Please try again.');
+    }
+    throw new Error('Could not reach the AI. Check your internet connection and try again.');
+  }
+  return (data as { data: T }).data;
 }
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+// Only send what the AI needs about a plant (not the photo or full history).
+const plantSummary = (plant: Plant) => ({
+  name: plant.name,
+  lastWatered: plant.lastWatered,
+  wateringFrequency: plant.wateringFrequency,
+});
 
-const plantCareSchema = {
-  type: Type.OBJECT,
-  properties: {
-    wateringFrequency: {
-      type: Type.NUMBER,
-      description: 'The ideal watering frequency in number of days. For example, 7 for once a week.'
-    },
-    sunlight: {
-      type: Type.STRING,
-      description: 'A concise description of the ideal sunlight. For example, "Bright, indirect light".'
-    },
-    temperature: {
-      type: Type.STRING,
-      description: 'The ideal temperature range. For example, "18-29°C".'
-    },
-  },
-  required: ['wateringFrequency', 'sunlight', 'temperature']
-};
+export const getPlantCareInfo = (plantName: string) =>
+  callAi<PlantCareProfile>('careInfo', { plantName });
 
-const popularPlantsSchema = {
-    type: Type.ARRAY,
-    items: {
-        type: Type.OBJECT,
-        properties: {
-            name: { type: Type.STRING, description: "The common name of the plant." },
-            description: { type: Type.STRING, description: "A brief, engaging one-sentence description of the plant." },
-            sunlight: { type: Type.STRING, description: "A concise description of ideal sunlight conditions." },
-            watering: { type: Type.STRING, description: "A concise description of ideal watering frequency." },
-            temperature: { type: Type.STRING, description: "The ideal temperature range, e.g., '18-26°C'." },
-        },
-        required: ['name', 'description', 'sunlight', 'watering', 'temperature']
-    }
-};
+/** Peave's main feature: identify a plant from a photo, with its condition and full care profile. */
+export const identifyPlant = (image: ImageData) =>
+  callAi<PlantIdentification>('identify', { image });
 
-const explorePlantInfoSchema = {
-    type: Type.OBJECT,
-    properties: {
-        name: { type: Type.STRING, description: "The common name of the plant, formatted to match the user's query if possible." },
-        description: { type: Type.STRING, description: "A brief, engaging description of the plant (1-2 sentences)." },
-        sunlight: { type: Type.STRING, description: "A concise description of ideal sunlight conditions." },
-        watering: { type: Type.STRING, description: "A concise description of ideal watering frequency." },
-        temperature: { type: Type.STRING, description: "The ideal temperature range, e.g., '18-26°C'." },
-    },
-    required: ['name', 'description', 'sunlight', 'watering', 'temperature']
-};
+export const getAiCareTip = (plant: Plant, image?: ImageData) =>
+  callAi<AiCareTip>('careTip', { plant: plantSummary(plant), image });
 
-const aiCareTipSchema = {
-    type: Type.OBJECT,
-    properties: {
-        tips: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'A list of 2-3 detailed, actionable care tips for the plant. Each tip should be a short, complete sentence.'
-        }
-    },
-    required: ['tips']
-};
-
-const aiCareTipWithImageSchema = {
-    type: Type.OBJECT,
-    properties: {
-        isMatch: {
-            type: Type.BOOLEAN,
-            description: "True if the uploaded image is a match for the plant, false otherwise."
-        },
-        mismatchMessage: {
-            type: Type.STRING,
-            description: "The exact message to show if the image is not a match. Only present if isMatch is false. For example: 'This photo doesn't seem to be a [Plant Name]. Please upload a picture of the correct plant to get an accurate care tip.'"
-        },
-        tips: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'A list of 2-3 detailed, actionable care tips based on the image. Each tip should be a short, complete sentence. Only present if isMatch is true.'
-        }
-    },
-    required: ['isMatch']
-};
-
-const aiHealthCheckSchema = {
-  type: Type.OBJECT,
-  properties: {
-    isMatch: {
-      type: Type.BOOLEAN,
-      description: "True if the uploaded image is a match for the plant, false otherwise."
-    },
-    mismatchMessage: {
-      type: Type.STRING,
-      description: "The exact message to show if the image is not a match. Only present if isMatch is false. For example: 'This photo doesn't seem to be a [Plant Name]. Please upload a picture of the correct plant for an accurate health check.'"
-    },
-    healthScore: {
-      type: Type.NUMBER,
-      description: 'A score from 1 to 100 representing the plant\'s overall health. Only present if isMatch is true.'
-    },
-    overallAssessment: {
-      type: Type.STRING,
-      description: 'A brief, one-sentence summary of the plant\'s condition. Only present if isMatch is true.'
-    },
-    positiveSigns: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description: 'A list of positive observations. Only present if isMatch is true. If none, return an empty array.'
-    },
-    potentialIssues: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          issue: { type: Type.STRING, description: 'The name of the observed issue. e.g., "Yellowing Leaves", "Brown Spots", "Wilting".' },
-          possibleCause: { type: Type.STRING, description: 'The likely cause of the issue. e.g., "Overwatering or nutrient deficiency", "Fungal infection or sun scorch".' },
-          boundingBox: {
-            type: Type.OBJECT,
-            description: 'The bounding box coordinates of the issue on the image, normalized from 0 to 1. Only include if a specific area can be identified.',
-            properties: {
-              x1: { type: Type.NUMBER, description: 'Normalized top-left x-coordinate (from 0.0 to 1.0).' },
-              y1: { type: Type.NUMBER, description: 'Normalized top-left y-coordinate (from 0.0 to 1.0).' },
-              x2: { type: Type.NUMBER, description: 'Normalized bottom-right x-coordinate (from 0.0 to 1.0).' },
-              y2: { type: Type.NUMBER, description: 'Normalized bottom-right y-coordinate (from 0.0 to 1.0).' },
-            },
-            required: ['x1', 'y1', 'x2', 'y2']
-          }
-        },
-        required: ['issue', 'possibleCause']
-      },
-      description: 'A list of potential problems observed. Only present if isMatch is true. If the plant is perfectly healthy, return an empty array.'
-    },
-    recommendations: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description: 'A list of actionable recommendations. Only present if isMatch is true.'
-    }
-  },
-  required: ['isMatch']
-};
-
-
-export const getPlantCareInfo = async (plantName: string): Promise<Omit<Plant, 'id' | 'name' | 'lastWatered' | 'imageUrl'>> => {
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: `For a plant named '${plantName}', provide its care information.`,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: plantCareSchema,
-      }
-    });
-
-    const jsonText = response.text.trim();
-    const careInfo = JSON.parse(jsonText);
-    
-    // Basic validation
-    if (typeof careInfo.wateringFrequency !== 'number' || typeof careInfo.sunlight !== 'string' || typeof careInfo.temperature !== 'string') {
-        throw new Error("Invalid data format received from API");
-    }
-
-    return careInfo;
-  } catch (error) {
-    console.error("Error fetching plant care info from Gemini API:", error);
-    throw new Error(`Failed to retrieve care information for ${plantName}.`);
-  }
-};
-
-export const getAiCareTip = async (plant: Plant, imageData?: {data: string; mimeType: string;}): Promise<AiCareTip> => {
-    if (imageData) {
-        // Multimodal request with image analysis
-        const imagePart = {
-            inlineData: {
-                mimeType: imageData.mimeType,
-                data: imageData.data,
-            },
-        };
-        const textPart = {
-            text: `Analyze the provided image and determine if it is a photo of a '${plant.name}'. Your response must be a JSON object.
-1. **CRITICAL FIRST STEP:** Compare the plant in the image to the name '${plant.name}'.
-2. **If it is NOT a match:** Respond with 'isMatch' set to 'false' and a 'mismatchMessage' string. The message should be exactly: "This photo doesn't seem to be a ${plant.name}. Please upload a picture of the correct plant to get an accurate care tip."
-3. **If it IS a match:** Respond with 'isMatch' set to 'true'. Then, carefully analyze the plant's appearance in the photo for signs of its current health (e.g., leaf color, wilting, spots, soil moisture). Considering it was last watered on ${new Date(plant.lastWatered).toLocaleDateString()}, provide a 'tips' array containing 2-3 actionable, personalized care tips based on your visual analysis.`
-        };
-
-        try {
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: { parts: [imagePart, textPart] },
-                config: {
-                    responseMimeType: 'application/json',
-                    responseSchema: aiCareTipWithImageSchema,
-                }
-            });
-            const result = JSON.parse(response.text.trim());
-
-            // The result from the API should directly map to our AiCareTip type.
-            // The component layer will handle the logic based on the response.
-            return result as AiCareTip;
-
-        } catch (error) {
-            console.error("Error fetching AI care tip from Gemini API with image:", error);
-             if (error instanceof Error) {
-                 throw error;
-            }
-            throw new Error(`Failed to retrieve AI care tip for ${plant.name}.`);
-        }
-
-    } else {
-        // Text-only request
-        const nextWateringDate = new Date(plant.lastWatered);
-        nextWateringDate.setDate(nextWateringDate.getDate() + plant.wateringFrequency);
-
-        const prompt = `Provide a personalized care guide for a '${plant.name}'. The plant was last watered on ${new Date(plant.lastWatered).toLocaleDateString()} and its next watering is scheduled for ${nextWateringDate.toLocaleDateString()}. Based on this, provide a 'tips' array with a list of 2-3 actionable tips in point form.`;
-
-      try {
-        const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: prompt,
-            config: {
-                responseMimeType: 'application/json',
-                responseSchema: aiCareTipSchema,
-            }
-        });
-
-        const jsonText = response.text.trim();
-        const careTip: { tips: string[] } = JSON.parse(jsonText);
-        
-        if (!Array.isArray(careTip.tips)) {
-            throw new Error("Invalid data format received from API");
-        }
-        
-        return { isMatch: true, tips: careTip.tips };
-      } catch (error) {
-        console.error("Error fetching AI care tip from Gemini API:", error);
-        throw new Error(`Failed to retrieve AI care tip for ${plant.name}.`);
-      }
-    }
-};
-
-export const getAiHealthCheck = async (plant: Plant, imageData: {data: string; mimeType: string;}): Promise<AiHealthReport> => {
-  const imagePart = {
-    inlineData: {
-      mimeType: imageData.mimeType,
-      data: imageData.data,
-    },
-  };
-  const textPart = {
-    text: `Act as a plant health expert. Your response must be a JSON object.
-    1. **CRITICAL FIRST STEP:** Analyze the provided image and determine if it is a photo of a '${plant.name}'.
-    2. **If it is NOT a match:** Respond with 'isMatch' set to 'false' and a 'mismatchMessage' string. The message should be exactly: "This photo doesn't seem to be a ${plant.name}. Please upload a picture of the correct plant for an accurate health check."
-    3. **If it IS a match:** Respond with 'isMatch' set to 'true'. Then, provide a detailed health assessment based *only* on the visual information in the photo.
-       - For each potential issue you identify visually (like yellow leaves, brown spots), you MUST provide a 'boundingBox' with normalized coordinates (from 0.0 to 1.0 for x and y) that outlines the area of concern on the image. If an issue is general (like wilting) and cannot be boxed, omit the 'boundingBox'.
-       - Provide highly specific 'recommendations' that directly address the identified issues. For example, instead of "check for pests", say "Inspect the undersides of leaves for small webbing, which could indicate spider mites. If found, wipe leaves with a damp cloth and apply neem oil."`
-  };
-
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: { parts: [imagePart, textPart] },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: aiHealthCheckSchema,
-      }
-    });
-    
-    const result = JSON.parse(response.text.trim());
-    return result as AiHealthReport;
-
-  } catch (error) {
-    console.error("Error fetching AI Health Check from Gemini API:", error);
-    if (error instanceof Error) {
-      throw error;
-    }
-    throw new Error(`Failed to retrieve AI Health Check for ${plant.name}.`);
-  }
-};
-
-
-export const getPlantImage = async (plantName: string): Promise<string> => {
-    try {
-        const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash-image',
-            contents: {
-                parts: [{ text: `A vibrant, photorealistic image of a healthy ${plantName} in a simple, modern pot, against a clean, light gray background.` }]
-            },
-            config: {
-                responseModalities: [Modality.IMAGE],
-            },
-        });
-        
-        const firstCandidate = response?.candidates?.[0];
-        // Safely access nested properties to prevent crashes
-        if (firstCandidate?.content?.parts) {
-            for (const part of firstCandidate.content.parts) {
-                if (part.inlineData) {
-                    const base64ImageBytes: string = part.inlineData.data;
-                    return `data:${part.inlineData.mimeType};base64,${base64ImageBytes}`;
-                }
-            }
-        }
-        
-        // If no image part is found, log the situation for easier debugging.
-        console.warn(`No image data found in API response for "${plantName}". This might be due to safety filters or other API issues.`, response);
-        throw new Error("No image data found in response.");
-
-    } catch (error) {
-        console.error(`Error generating image for ${plantName}:`, error);
-        return ''; 
-    }
-};
+export const getAiHealthCheck = (plant: Plant, image: ImageData) =>
+  callAi<AiHealthReport>('healthCheck', { plant: plantSummary(plant), image });
 
 export const getPopularPlants = async (): Promise<ExplorePlant[]> => {
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: "List 8 popular and diverse indoor plants. For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature).",
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: popularPlantsSchema,
-      }
-    });
-
-    const jsonText = response.text.trim();
-    const popularPlantsData: Omit<ExplorePlant, 'imageUrl'>[] = JSON.parse(jsonText);
-
-    // Return plants with empty imageUrl, to be populated by the frontend
-    return popularPlantsData.map(plant => ({
-      ...plant,
-      imageUrl: '',
-    }));
-
-  } catch (error) {
-    console.error("Error fetching popular plants from Gemini API:", error);
-    throw new Error('Failed to retrieve popular plants.');
+  // Remember the list for this session so Explore doesn't spend AI quota on every visit
+  const cached = sessionStorage.getItem('peave_popular_plants');
+  if (cached) {
+    try { return JSON.parse(cached); } catch { /* ignore broken cache */ }
   }
+  const list = await callAi<Omit<ExplorePlant, 'imageUrl'>[]>('popular');
+  const plants = list.map(p => ({ ...p, imageUrl: '' }));
+  sessionStorage.setItem('peave_popular_plants', JSON.stringify(plants));
+  return plants;
 };
 
 export const searchPlants = async (searchTerm: string): Promise<ExplorePlant[]> => {
-  const prompt = `Search for indoor plants related to the term "${searchTerm}". Return a list of up to 6 matching plants. If the term is very specific and matches only one plant, return just that one. If no relevant plants are found, return an empty array. For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature).`;
+  const list = await callAi<Omit<ExplorePlant, 'imageUrl'>[]>('search', { term: searchTerm });
+  return list.map(p => ({ ...p, imageUrl: '' }));
+};
 
+/**
+ * Free plant photo from Wikipedia (no API key, no cost).
+ * Returns '' if no photo is found; the UI then shows a placeholder.
+ */
+const imageCache = new Map<string, string>();
+
+export const getPlantImage = async (plantName: string): Promise<string> => {
+  const key = plantName.trim().toLowerCase();
+  if (imageCache.has(key)) return imageCache.get(key)!;
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: popularPlantsSchema,
-      }
-    });
-
-    const jsonText = response.text.trim();
-     // Handle cases where the model might return non-JSON text despite instructions
-    if (!jsonText.startsWith('[')) {
-        console.warn("Gemini API returned non-array for plant search:", jsonText);
-        return [];
-    }
-    const searchResultsData: Omit<ExplorePlant, 'imageUrl'>[] = JSON.parse(jsonText);
-
-    if (searchResultsData.length === 0) {
-        return [];
-    }
-    
-    // Return plants with empty imageUrl, to be populated by the frontend
-    return searchResultsData.map(plant => ({
-      ...plant,
-      imageUrl: '',
-    }));
-
+    const title = encodeURIComponent(plantName.trim().replace(/ /g, '_'));
+    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}?redirect=true`);
+    if (!res.ok) throw new Error(`Wikipedia returned ${res.status}`);
+    const data = await res.json();
+    const url: string = data?.thumbnail?.source || data?.originalimage?.source || '';
+    imageCache.set(key, url);
+    return url;
   } catch (error) {
-    console.error(`Error searching for plant "${searchTerm}" from Gemini API:`, error);
-    throw new Error(`Failed to search for plant: ${searchTerm}.`);
+    console.warn(`No Wikipedia photo for ${plantName}:`, error);
+    imageCache.set(key, '');
+    return '';
   }
 };

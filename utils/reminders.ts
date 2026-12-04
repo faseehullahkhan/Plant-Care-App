@@ -1,0 +1,104 @@
+import { Plant, Reminder, ReminderType } from '../types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const startOfDay = (d: Date) => {
+  const copy = new Date(d);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+};
+
+const addDays = (iso: string, days: number) => {
+  const d = new Date(iso);
+  d.setDate(d.getDate() + days);
+  return d;
+};
+
+const makeReminder = (plant: Plant, type: ReminderType, dueDate: Date): Reminder => ({
+  plantId: plant.id,
+  plantName: plant.nickname || plant.name,
+  type,
+  dueDate,
+  daysLeft: Math.round((startOfDay(dueDate).getTime() - startOfDay(new Date()).getTime()) / DAY_MS),
+});
+
+/** Work out the next water / rotate / repot date for every plant. */
+export const getReminders = (plants: Plant[]): Reminder[] => {
+  const reminders: Reminder[] = [];
+
+  for (const plant of plants) {
+    // Water: last watered + watering frequency
+    reminders.push(makeReminder(plant, 'water', addDays(plant.lastWatered, plant.wateringFrequency)));
+
+    // Rotate: last rotated (or the day it was added) + rotate interval
+    if (plant.rotateEveryDays) {
+      const from = plant.lastRotated || plant.addedAt || plant.lastWatered;
+      reminders.push(makeReminder(plant, 'rotate', addDays(from, plant.rotateEveryDays)));
+    }
+
+    // Repot: last repotted (or the day it was added) + months
+    if (plant.repotEveryMonths) {
+      const from = plant.lastRepotted || plant.addedAt || plant.lastWatered;
+      const due = new Date(from);
+      due.setMonth(due.getMonth() + plant.repotEveryMonths);
+      reminders.push(makeReminder(plant, 'repot', due));
+    }
+  }
+
+  return reminders.sort((a, b) => a.daysLeft - b.daysLeft);
+};
+
+export const reminderText: Record<ReminderType, { verb: string; emoji: string; done: string }> = {
+  water: { verb: 'Water', emoji: '💧', done: 'Watered' },
+  rotate: { verb: 'Turn the pot of', emoji: '🔄', done: 'Turned' },
+  repot: { verb: 'Repot', emoji: '🪴', done: 'Repotted' },
+};
+
+export const describeWhen = (daysLeft: number) => {
+  if (daysLeft < -1) return `${Math.abs(daysLeft)} days overdue`;
+  if (daysLeft === -1) return '1 day overdue';
+  if (daysLeft === 0) return 'today';
+  if (daysLeft === 1) return 'tomorrow';
+  return `in ${daysLeft} days`;
+};
+
+// ---------- Browser notifications ----------
+// Note: without a backend server, notifications only appear while Peave is open in a tab.
+// Real "app closed" push notifications need a server + service worker (a later version).
+
+const NOTIFIED_KEY = 'peave_notified';
+
+export const notificationsSupported = () => typeof window !== 'undefined' && 'Notification' in window;
+
+export const requestNotificationPermission = async (): Promise<NotificationPermission> => {
+  if (!notificationsSupported()) return 'denied';
+  return Notification.requestPermission();
+};
+
+/** Show one notification per due task per day (so we don't spam the user). */
+export const sendDueNotifications = (reminders: Reminder[]) => {
+  if (!notificationsSupported() || Notification.permission !== 'granted') return;
+
+  const today = new Date().toDateString();
+  let sent: Record<string, string> = {};
+  try {
+    sent = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '{}');
+  } catch {
+    sent = {};
+  }
+
+  for (const r of reminders) {
+    if (r.daysLeft > 0) continue;
+    const key = `${r.plantId}:${r.type}`;
+    if (sent[key] === today) continue;
+
+    const { verb, emoji } = reminderText[r.type];
+    new Notification(`${emoji} ${verb} ${r.plantName}`, {
+      body: r.daysLeft < 0 ? `This is ${describeWhen(r.daysLeft)}.` : 'Due today.',
+      tag: key,
+    });
+    sent[key] = today;
+  }
+
+  localStorage.setItem(NOTIFIED_KEY, JSON.stringify(sent));
+};

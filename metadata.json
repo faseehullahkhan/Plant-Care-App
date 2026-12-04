@@ -1,5 +1,5 @@
 {
-  "name": "Virtual Plant Care Dashboard",
-  "description": "A simple web app that helps users track and manage the care of their indoor plants using AI-powered insights. Add your plants, get automated care information, and receive personalized tips to keep them thriving.",
-  "requestFramePermissions": []
+  "name": "Peave",
+  "description": "Peave (patta + leaves) is a smart plant care app. Snap a photo and AI tells you the plant's name, condition and care. Get reminders to water, rotate and repot, and find plant nurseries near you.",
+  "requestFramePermissions": ["camera", "geolocation"]
 }

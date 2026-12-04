@@ -153,6 +153,37 @@ export const PlantDetailModal: React.FC<PlantDetailModalProps> = ({ plant, onClo
                             </div>
                         </div>
                     </section>
+
+                    {/* Peave care profile (from AI) */}
+                    {(plant.scientificName || plant.condition || plant.placement || plant.history || (plant.companionPlants && plant.companionPlants.length > 0)) && (
+                        <section className="bg-white dark:bg-slate-800 p-4 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 space-y-3 text-sm">
+                            <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
+                                <LeafIcon className="w-5 h-5 text-green-600" /> Care profile
+                            </h3>
+                            {plant.scientificName && <p className="italic text-gray-500 dark:text-gray-400">{plant.scientificName}</p>}
+                            {plant.condition && <p className="text-gray-700 dark:text-gray-300"><span className="font-semibold">Condition when added:</span> {plant.condition}</p>}
+                            {plant.placement && <p className="text-gray-700 dark:text-gray-300"><span className="font-semibold">Best spot:</span> {plant.placement}</p>}
+                            {plant.companionPlants && plant.companionPlants.length > 0 && (
+                                <div>
+                                    <p className="font-semibold text-gray-700 dark:text-gray-300 mb-1">Good neighbours</p>
+                                    <div className="flex flex-wrap gap-2">
+                                        {plant.companionPlants.map(c => (
+                                            <span key={c} className="px-2 py-1 rounded-full bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs">{c}</span>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                            {Boolean(plant.rotateEveryDays || plant.repotEveryMonths) && (
+                                <p className="text-gray-700 dark:text-gray-300">
+                                    <span className="font-semibold">Routine:</span>
+                                    {plant.rotateEveryDays ? ` turn the pot every ${plant.rotateEveryDays} days` : ''}
+                                    {plant.rotateEveryDays && plant.repotEveryMonths ? ',' : ''}
+                                    {plant.repotEveryMonths ? ` repot every ${plant.repotEveryMonths} months` : ''}
+                                </p>
+                            )}
+                            {plant.history && <p className="text-gray-700 dark:text-gray-300"><span className="font-semibold">History:</span> {plant.history}</p>}
+                        </section>
+                    )}
                     
                     {/* Timeline Column */}
                     <aside>

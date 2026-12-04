@@ -13,10 +13,68 @@ export interface Plant {
   sunlight: string; // e.g., 'Bright, indirect light'
   temperature: string; // e.g., '18-29°C'
   lastWatered: string; // ISO date string
-  imageUrl: string;
+  imageUrl: string;            // URL to show the photo (a temporary signed link from Supabase Storage)
+  photoPath?: string;          // where the photo is stored in Supabase Storage
   wateringHistory: string[]; // Array of ISO date strings
   notes?: string; // User-specific notes
   growthHistory?: GrowthEntry[];
+
+  // --- Peave V1: extra AI care profile (all optional so old saved plants still work) ---
+  scientificName?: string;
+  condition?: string;          // e.g. "Healthy, slight yellowing on lower leaves"
+  placement?: string;          // where to keep it in the home
+  companionPlants?: string[];  // plants that grow well next to it
+  history?: string;            // short origin / background
+  rotateEveryDays?: number;    // turn the pot so all sides get light
+  repotEveryMonths?: number;   // move to a bigger pot
+  addedAt?: string;            // ISO date the plant joined the garden
+  lastRotated?: string;        // ISO date
+  lastRepotted?: string;       // ISO date
+}
+
+// Everything the AI returns about a plant's care (used when adding a plant).
+export interface PlantCareProfile {
+  wateringFrequency: number;
+  sunlight: string;
+  temperature: string;
+  scientificName?: string;
+  placement?: string;
+  companionPlants?: string[];
+  history?: string;
+  rotateEveryDays?: number;
+  repotEveryMonths?: number;
+}
+
+// Result of "Identify with AI" on a photo.
+export interface PlantIdentification extends PlantCareProfile {
+  isPlant: boolean;
+  name: string;
+  confidence: number;   // 0-100
+  condition: string;
+  notPlantMessage?: string;
+}
+
+export type ReminderType = 'water' | 'rotate' | 'repot';
+
+export interface Reminder {
+  plantId: string;
+  plantName: string;
+  type: ReminderType;
+  dueDate: Date;
+  daysLeft: number;     // negative = overdue
+}
+
+export interface Nursery {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  distanceKm: number;
+  address?: string;
+  phone?: string;
+  website?: string;
+  openingHours?: string;
+  kind: string;          // "Plant nursery", "Garden centre", "Florist"
 }
 
 export interface ExplorePlant {
@@ -57,7 +115,25 @@ export interface AiHealthReport {
 
 
 export interface User {
+  id: string;
   name: string;
   email: string;
   avatarUrl?: string;
+}
+// ---------- Plans (Free / Plus / Pro) ----------
+export interface Plan {
+  id: string;
+  name: string;
+  pricePkr: number;
+  yearlyPricePkr?: number;
+  plantLimit: number | null; // null = unlimited
+  monthlyScans: number;
+  features: string[];
+}
+
+export interface PlanStatus {
+  plan: Plan;
+  plans: Plan[];
+  scansUsedThisMonth: number;
+  waitlistPlanId: string | null;
 }

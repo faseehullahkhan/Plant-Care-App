@@ -1,19 +1,29 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Plant, AiCareTip, AiHealthReport, GrowthEntry } from './types';
-import { getPlantCareInfo, getAiHealthCheck } from './services/geminiService';
+import { Plant, AiHealthReport, GrowthEntry, PlantCareProfile, Reminder } from './types';
+import { getPlantCareInfo, getAiHealthCheck, identifyPlant } from './services/geminiService';
 import { PlantCard } from './components/PlantCard';
 import { AddPlantModal } from './components/AddPlantModal';
 import { AIHealthCheckModal } from './components/AIHealthCheckModal';
 import { PlantDetailModal } from './components/PlantDetailModal';
 import { Header } from './components/Header';
-import { PlusIcon, SortIcon, LeafIcon } from './components/Icons';
+import { PlusIcon, SortIcon } from './components/Icons';
+import { DaylightHero } from './components/DaylightHero';
 import { ExplorePlants } from './components/ExplorePlants';
 import { useAuth } from './contexts/AuthContext';
 import { AuthPage } from './components/auth/AuthPage';
 import { SettingsPage } from './components/settings/SettingsPage';
 import { playClick, playDelete, playSuccess } from './utils/soundManager';
+import { Nurseries } from './components/Nurseries';
+import { RemindersPanel } from './components/RemindersPanel';
+import { getReminders, sendDueNotifications } from './utils/reminders';
+import * as plantsRepo from './services/plantsRepo';
+import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
+import { LoaderIcon } from './components/Icons';
+import { PlansPage } from './components/PlansPage';
+import { loadPlanStatus } from './services/planService';
+import { PlanStatus } from './types';
 
-type Page = 'dashboard' | 'explore' | 'settings';
+type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 type SortOrder = 'default' | 'watering';
 
 // Helper function to convert File to base64 and get its mime type for the API
@@ -58,8 +68,14 @@ const calculateDaysUntilWatering = (plant: Plant): number => {
 
 
 const App: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, isPasswordRecovery } = useAuth();
   const [plants, setPlants] = useState<Plant[]>([]);
+  const [plantsLoading, setPlantsLoading] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const plantsRef = useRef<Plant[]>([]);
+  plantsRef.current = plants;
+  const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [plansNotice, setPlansNotice] = useState<string | null>(null);
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [isHealthCheckModalOpen, setHealthCheckModalOpen] = useState(false);
   const [healthCheckImageUrl, setHealthCheckImageUrl] = useState<string | null>(null);
@@ -71,37 +87,75 @@ const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<Page>('dashboard');
   const [sortOrder, setSortOrder] = useState<SortOrder>('default');
 
+  // Load this user's plants from Supabase when they log in
+  const userId = currentUser?.id;
+  const userEmail = currentUser?.email;
   useEffect(() => {
-    // Load plants from local storage on user change
-    if (currentUser) {
-      try {
-        const storedPlants = localStorage.getItem(`plants_${currentUser.email}`);
-        if (storedPlants) {
-          setPlants(JSON.parse(storedPlants));
-        } else {
-          setPlants([]);
-        }
-      } catch (e) {
-        console.error("Failed to load plants from local storage", e);
-        setPlants([]);
-      }
-    } else {
-      // Clear plants when user logs out
-      setPlants([]);
+    if (!userId || !userEmail) {
+      setPlants([]); // logged out
+      return;
     }
-  }, [currentUser]);
+    let cancelled = false;
+    (async () => {
+      setPlantsLoading(true);
+      setSyncError(null);
+      try {
+        // One-time: move plants saved in this browser by the old offline version into the cloud
+        await plantsRepo.importLocalPlants(userEmail).catch(err => console.warn('Import of old plants failed', err));
+        const loaded = await plantsRepo.loadPlants();
+        if (!cancelled) setPlants(loaded);
+      } catch (err) {
+        if (!cancelled) setSyncError(err instanceof Error ? err.message : 'Could not load your plants.');
+      } finally {
+        if (!cancelled) setPlantsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [userId, userEmail]);
 
+  // Plan + usage (for limits and the Plans page)
+  const refreshPlanStatus = useCallback(() => {
+    if (!userId) return;
+    loadPlanStatus(userId).then(setPlanStatus).catch(err => console.warn('Could not load plan', err));
+  }, [userId]);
   useEffect(() => {
-    // Save plants to local storage whenever they change, if user is logged in
-    if (currentUser) {
-      try {
-        localStorage.setItem(`plants_${currentUser.email}`, JSON.stringify(plants));
-      } catch (e) {
-        console.error("Failed to save plants to local storage", e);
-      }
+    if (userId) refreshPlanStatus();
+    else setPlanStatus(null);
+  }, [userId, refreshPlanStatus]);
+
+  const goToPlans = useCallback((notice: string | null = null) => {
+    setPlansNotice(notice);
+    setAddModalOpen(false);
+    setCurrentPage('plans');
+  }, []);
+
+  // Open "Add plant", or explain the limit if the plan is full
+  const openAddPlant = useCallback(() => {
+    const limit = planStatus?.plan.plantLimit;
+    if (planStatus && limit !== null && limit !== undefined && plantsRef.current.length >= limit) {
+      goToPlans(`Your ${planStatus.plan.name} plan allows ${limit} plants. Upgrade to add more.`);
+      return;
     }
-  }, [plants, currentUser]);
-  
+    setAddModalOpen(true);
+  }, [planStatus, goToPlans]);
+
+  /**
+   * Change one plant: update the screen straight away, then save to the database.
+   * If saving fails, show a message and put the old values back.
+   */
+  const changePlant = useCallback((plantId: string, compute: (p: Plant) => Partial<Plant>) => {
+    const before = plantsRef.current.find(p => p.id === plantId);
+    if (!before) return;
+    const changes = compute(before);
+    const apply = (list: Plant[]) => list.map(p => (p.id === plantId ? { ...p, ...changes } : p));
+    setPlants(apply);
+    setDetailedPlant(prev => (prev && prev.id === plantId ? { ...prev, ...changes } : prev));
+    plantsRepo.updatePlant(plantId, changes).catch(err => {
+      setSyncError(err instanceof Error ? err.message : 'Could not save your change.');
+      setPlants(list => list.map(p => (p.id === plantId ? before : p)));
+    });
+  }, []);
+
   const handleHealthCheck = useCallback(async (plant: Plant, imageFile: File) => {
     setSelectedPlant(plant);
     setHealthReport(null);
@@ -117,6 +171,7 @@ const App: React.FC = () => {
       const imageData = await fileToBase64(imageFile);
       const reportData = await getAiHealthCheck(plant, imageData);
       setHealthReport(reportData);
+      refreshPlanStatus();
     } catch (err) {
        const errorMessage = err instanceof Error ? err.message : 'Failed to get AI Health Check. Please try again.';
       setError(errorMessage);
@@ -125,111 +180,110 @@ const App: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [refreshPlanStatus]);
 
-  const handleAddPlant = useCallback(async (plantName: string, imageFile: File, lastWateredDate: string) => {
+  // "Identify with AI": photo -> name, condition and full care profile
+  const handleIdentifyPlant = useCallback(async (imageFile: File) => {
+    const imageData = await fileToBase64(imageFile);
+    try {
+      return await identifyPlant(imageData);
+    } finally {
+      refreshPlanStatus(); // a scan was used
+    }
+  }, [refreshPlanStatus]);
+
+  const handleAddPlant = useCallback(async (
+    plantName: string,
+    imageFile: File,
+    lastWateredDate: string,
+    profile?: PlantCareProfile & { condition?: string },
+  ) => {
     setIsLoading(true);
     setError(null);
     try {
-      // Fetch care info and convert uploaded image to data URL in parallel
-      const [careInfo, imageDataUrl] = await Promise.all([
-        getPlantCareInfo(plantName),
-        fileToDataUrl(imageFile),
-      ]);
+      // If the AI already identified this plant, reuse that result (saves an AI call).
+      const careInfo = profile ?? await getPlantCareInfo(plantName);
 
-      const newPlant: Plant = {
-        id: crypto.randomUUID(),
+      // Save to the database and upload the photo to private storage
+      const newPlant = await plantsRepo.addPlant({
         name: plantName,
-        ...careInfo,
+        wateringFrequency: careInfo.wateringFrequency,
+        sunlight: careInfo.sunlight,
+        temperature: careInfo.temperature,
+        scientificName: careInfo.scientificName,
+        placement: careInfo.placement,
+        companionPlants: careInfo.companionPlants,
+        history: careInfo.history,
+        rotateEveryDays: careInfo.rotateEveryDays,
+        repotEveryMonths: careInfo.repotEveryMonths,
+        condition: profile?.condition,
         lastWatered: new Date(lastWateredDate).toISOString(),
-        imageUrl: imageDataUrl, // Use the user-uploaded image
         wateringHistory: [new Date(lastWateredDate).toISOString()],
         notes: '',
-      };
-      
+      }, imageFile);
+
       setPlants(prevPlants => [...prevPlants, newPlant]);
       setAddModalOpen(false);
       playSuccess();
+      refreshPlanStatus();
       
     } catch (err) {
-      setError('Failed to add plant. Could not get care info. Please try again.');
+      setError(err instanceof Error ? err.message : 'Failed to add plant. Please try again.');
       console.error(err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [refreshPlanStatus]);
 
   const handleWaterPlant = useCallback((plantId: string) => {
-    setPlants(prevPlants =>
-      prevPlants.map(p => {
-        if (p.id === plantId) {
-          const newWateredDate = new Date().toISOString();
-          // Prepend the new date to the history. Create history from lastWatered if it doesn't exist.
-          const newHistory = [newWateredDate, ...(p.wateringHistory || [p.lastWatered])];
-          // Limit history to the last 10 entries for performance and UI cleanliness
-          if (newHistory.length > 10) {
-            newHistory.splice(10);
-          }
-          return {
-            ...p,
-            lastWatered: newWateredDate,
-            wateringHistory: newHistory,
-          };
-        }
-        return p;
-      })
-    );
+    changePlant(plantId, p => {
+      const newWateredDate = new Date().toISOString();
+      // Newest first; keep the last 10 waterings
+      const history = [newWateredDate, ...(p.wateringHistory?.length ? p.wateringHistory : [p.lastWatered])].slice(0, 10);
+      return { lastWatered: newWateredDate, wateringHistory: history };
+    });
     playClick();
-  }, []);
+  }, [changePlant]);
+
+  // Reminders: "Done" on rotate / repot just records today's date
+  const handleReminderDone = useCallback((reminder: Reminder) => {
+    if (reminder.type === 'water') {
+      handleWaterPlant(reminder.plantId);
+      return;
+    }
+    const now = new Date().toISOString();
+    changePlant(reminder.plantId, () => (reminder.type === 'rotate' ? { lastRotated: now } : { lastRepotted: now }));
+    playClick();
+  }, [handleWaterPlant, changePlant]);
 
   const handleUpdatePlantNotes = useCallback((plantId: string, notes: string) => {
-    setPlants(prevPlants =>
-      prevPlants.map(p => (p.id === plantId ? { ...p, notes } : p))
-    );
-  }, []);
-  
-  const handleUpdatePlantNickname = useCallback((plantId: string, nickname: string) => {
-    const trimmedNickname = nickname.trim();
-    setPlants(prevPlants =>
-        prevPlants.map(p => (p.id === plantId ? { ...p, nickname: trimmedNickname || undefined } : p))
-    );
-    // Also update the detailed plant if it's the one being edited
-    setDetailedPlant(prev => prev && prev.id === plantId ? {...prev, nickname: trimmedNickname || undefined} : prev);
-    playClick();
-  }, []);
+    changePlant(plantId, () => ({ notes }));
+  }, [changePlant]);
 
+  const handleUpdatePlantNickname = useCallback((plantId: string, nickname: string) => {
+    const trimmed = nickname.trim();
+    changePlant(plantId, () => ({ nickname: trimmed || undefined }));
+    playClick();
+  }, [changePlant]);
 
   const handleDeletePlant = useCallback((plantId: string) => {
-    setPlants(prevPlants => prevPlants.filter(p => p.id !== plantId));
+    const plant = plantsRef.current.find(p => p.id === plantId);
+    if (!plant) return;
+    setPlants(prev => prev.filter(p => p.id !== plantId));
+    plantsRepo.deletePlant(plant).catch(err => {
+      setSyncError(err instanceof Error ? err.message : 'Could not delete the plant.');
+      setPlants(prev => [...prev, plant]);
+    });
     playDelete();
   }, []);
 
   const handleAddGrowthEntry = useCallback((plantId: string, entry: Omit<GrowthEntry, 'id'>) => {
-    const newEntry: GrowthEntry = {
-      id: crypto.randomUUID(),
-      ...entry,
-    };
-    setPlants(prevPlants => 
-      prevPlants.map(p => {
-        if (p.id === plantId) {
-          const updatedHistory = [...(p.growthHistory || []), newEntry];
-          updatedHistory.sort((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-          return {...p, growthHistory: updatedHistory };
-        }
-        return p;
-      })
-    );
-     // Also update the detailed plant if it's the one being edited
-    setDetailedPlant(prev => {
-        if (prev && prev.id === plantId) {
-            const updatedHistory = [...(prev.growthHistory || []), newEntry];
-            updatedHistory.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-            return { ...prev, growthHistory: updatedHistory };
-        }
-        return prev;
-    });
+    const newEntry: GrowthEntry = { id: crypto.randomUUID(), ...entry };
+    changePlant(plantId, p => ({
+      growthHistory: [...(p.growthHistory || []), newEntry].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
+    }));
     playClick();
-  }, []);
+  }, [changePlant]);
 
   const closeHealthCheckModal = () => {
     setHealthCheckModalOpen(false);
@@ -238,6 +292,15 @@ const App: React.FC = () => {
     setError(null);
     setHealthCheckImageUrl(null);
   };
+
+  const reminders = useMemo(() => getReminders(plants), [plants]);
+
+  // Send browser notifications for due tasks now, and re-check every 30 minutes while the app is open
+  useEffect(() => {
+    sendDueNotifications(reminders);
+    const timer = setInterval(() => sendDueNotifications(getReminders(plants)), 30 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [reminders, plants]);
 
   const sortedPlants = useMemo(() => {
     if (sortOrder === 'watering') {
@@ -250,29 +313,43 @@ const App: React.FC = () => {
 
 
   const renderDashboard = () => {
+    if (plantsLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center py-24 text-gray-500 dark:text-gray-400">
+          <LoaderIcon className="w-8 h-8 animate-spin text-green-600" />
+          <p className="mt-3">Loading your garden…</p>
+        </div>
+      );
+    }
+    const firstName = currentUser?.name.split(' ')[0] || 'friend';
+
     if (plants.length === 0) {
       return (
-        <div className="text-center py-20 px-6 animate-fade-in-up">
-          <div className="inline-block p-6 bg-green-100 dark:bg-green-900/50 rounded-full mb-6">
-            <LeafIcon className="w-16 h-16 text-green-600 dark:text-green-400" />
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-800 dark:text-gray-100 tracking-tight">Welcome to Your Virtual Garden, {currentUser?.name.split(' ')[0]}!</h2>
-          <p className="mt-4 text-lg text-gray-600 dark:text-gray-400 max-w-md mx-auto">Let's add your first plant to get started and watch your digital oasis grow.</p>
-          <button
-            onClick={() => setAddModalOpen(true)}
-            className="mt-8 inline-flex items-center gap-3 px-8 py-4 bg-green-600 text-white font-semibold rounded-lg shadow-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300 transform hover:scale-105"
-          >
-            <PlusIcon className="w-6 h-6" />
-            Add Your First Plant
-          </button>
-        </div>
+        <DaylightHero firstName={firstName} plantCount={0} reminders={[]} onAddPlant={openAddPlant} />
       );
     }
 
     return (
-      <div className="animate-fade-in">
+      <div>
+        <DaylightHero firstName={firstName} plantCount={plants.length} reminders={reminders} onAddPlant={openAddPlant} />
+        <RemindersPanel reminders={reminders} onDone={handleReminderDone} />
         <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
-          <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100">My Plants ({plants.length})</h2>
+          <div>
+            <h2 className="text-3xl font-extrabold text-gray-900 dark:text-gray-100">Your plants</h2>
+            {planStatus && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <button onClick={() => goToPlans()} className="px-3 py-1 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-semibold hover:opacity-90">
+                  {planStatus.plan.name} plan
+                </button>
+                <span className="px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300">
+                  {plants.length} of {planStatus.plan.plantLimit ?? 'unlimited'} plants
+                </span>
+                <span className="px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300">
+                  {Math.max(0, planStatus.plan.monthlyScans - planStatus.scansUsedThisMonth)} AI scans left this month
+                </span>
+              </div>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSortOrder(prev => (prev === 'default' ? 'watering' : 'default'))}
@@ -282,7 +359,7 @@ const App: React.FC = () => {
               <span>{sortOrder === 'default' ? 'Sort by Next Watering' : 'Reset Sort'}</span>
             </button>
              <button
-                onClick={() => setAddModalOpen(true)}
+                onClick={openAddPlant}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300 transform hover:scale-105"
             >
                 <PlusIcon className="w-5 h-5" />
@@ -290,8 +367,9 @@ const App: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 stagger-in">
-          {sortedPlants.map(plant => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {sortedPlants.map((plant, i) => (
+            <div key={plant.id} className="sprout" style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}>
             <PlantCard
               key={plant.id}
               plant={plant}
@@ -301,6 +379,7 @@ const App: React.FC = () => {
               onUpdateNotes={handleUpdatePlantNotes}
               onViewDetails={() => setDetailedPlant(plant)}
             />
+            </div>
           ))}
         </div>
       </div>
@@ -313,11 +392,27 @@ const App: React.FC = () => {
             return renderDashboard();
         case 'explore':
             return <ExplorePlants />;
+        case 'nurseries':
+            return <Nurseries />;
+        case 'plans':
+            return userId ? (
+              <PlansPage
+                userId={userId}
+                status={planStatus}
+                plantCount={plants.length}
+                notice={plansNotice}
+                onStatusChange={refreshPlanStatus}
+              />
+            ) : null;
         case 'settings':
             return <SettingsPage />;
         default:
             return renderDashboard();
     }
+  }
+
+  if (isPasswordRecovery) {
+    return <SetNewPasswordForm />;
   }
 
   if (!currentUser) {
@@ -328,10 +423,21 @@ const App: React.FC = () => {
     <div className="min-h-screen">
       <Header
         currentPage={currentPage}
-        onNavigate={setCurrentPage}
+        onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); }}
       />
       
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+        {syncError && (
+          <div className="mb-6 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
+            <span>
+              {syncError}
+              {/upgrade/i.test(syncError) && (
+                <button onClick={() => { setSyncError(null); goToPlans(); }} className="ml-2 font-semibold underline">See plans</button>
+              )}
+            </span>
+            <button onClick={() => setSyncError(null)} className="font-semibold hover:underline shrink-0">Dismiss</button>
+          </div>
+        )}
         {renderPage()}
       </main>
 
@@ -339,6 +445,8 @@ const App: React.FC = () => {
         <AddPlantModal
           onClose={() => setAddModalOpen(false)}
           onAddPlant={handleAddPlant}
+          onIdentify={handleIdentifyPlant}
+          onSeePlans={() => goToPlans()}
           isLoading={isLoading}
           error={error}
         />
