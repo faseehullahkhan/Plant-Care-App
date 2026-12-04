@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { User } from '../types';
 import { supabase, PHOTO_BUCKET } from '../lib/supabase';
 import { uploadPhoto, getPhotoUrl } from '../services/plantsRepo';
+import { APP_URL } from '../config';
 
 // Real accounts with Supabase Auth: passwords are hashed on Supabase's servers and never stored in the browser.
 
@@ -108,7 +109,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       password,
       options: {
         data: { name: name.trim() },                 // copied into the profiles table automatically
-        emailRedirectTo: window.location.origin,     // where the confirmation link sends them
+        emailRedirectTo: APP_URL,     // where the confirmation link sends them
       },
     });
     if (error) throw new Error(friendly(error.message));
@@ -133,7 +134,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     let emailChangePending = false;
     if (email.trim().toLowerCase() !== currentUser.email.toLowerCase()) {
-      const { error } = await supabase.auth.updateUser({ email: email.trim() }, { emailRedirectTo: window.location.origin });
+      const { error } = await supabase.auth.updateUser({ email: email.trim() }, { emailRedirectTo: APP_URL });
       if (error) throw new Error(friendly(error.message));
       emailChangePending = true; // Supabase emails a confirmation link first
     }
@@ -165,7 +166,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const sendPasswordReset = async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: APP_URL });
     if (error) throw new Error(friendly(error.message));
   };
 

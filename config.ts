@@ -1,8 +1,13 @@
+/// <reference types="vite/client" />
 // One place for app-wide settings.
 // Change the name or the AI model here and the whole app follows.
 
 export const APP_NAME = 'Peave';
 export const APP_TAGLINE = 'Every patta matters.';
+
+// Where the app lives (e.g. http://localhost:3000/ or https://faseehullahkhan.github.io/Plant-Care-App/).
+// Sign-up and password-reset emails send people back here.
+export const APP_URL = window.location.origin + import.meta.env.BASE_URL;
 
 // The AI model is set on the server (supabase/functions/ai/index.ts, or the AI_MODEL secret).
 
