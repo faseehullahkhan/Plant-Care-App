@@ -1,24 +1,20 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Reminder } from '../types';
-import { reminderText, describeWhen, notificationsSupported, requestNotificationPermission } from '../utils/reminders';
-import { CheckIcon, ClockIcon } from './Icons';
+import { reminderText, describeWhen } from '../utils/reminders';
+import { CheckIcon, ClockIcon, LoaderIcon } from './Icons';
+import { usePushState } from './NotificationSettings';
 
 interface RemindersPanelProps {
   reminders: Reminder[];
   onDone: (reminder: Reminder) => void;
+  onOpenSettings: () => void;
 }
 
-export const RemindersPanel: React.FC<RemindersPanelProps> = ({ reminders, onDone }) => {
-  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
-    notificationsSupported() ? Notification.permission : 'unsupported'
-  );
+export const RemindersPanel: React.FC<RemindersPanelProps> = ({ reminders, onDone, onOpenSettings }) => {
+  const push = usePushState();
 
   const due = reminders.filter(r => r.daysLeft <= 0);
   const upcoming = reminders.filter(r => r.daysLeft > 0 && r.daysLeft <= 7).slice(0, 5);
-
-  const enableNotifications = async () => {
-    setPermission(await requestNotificationPermission());
-  };
 
   return (
     <section className="mb-8 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-gray-200 dark:border-slate-700 p-5">
@@ -27,14 +23,22 @@ export const RemindersPanel: React.FC<RemindersPanelProps> = ({ reminders, onDon
           <ClockIcon className="w-5 h-5 text-green-600" />
           Today's plant care {due.length > 0 && <span className="text-sm font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{due.length}</span>}
         </h2>
-        {permission === 'default' && (
-          <button onClick={enableNotifications} className="text-sm px-3 py-1.5 rounded-lg bg-green-600 text-white hover:bg-green-700">
-            🔔 Turn on reminders
+        {push.state === 'off' && (
+          <button onClick={push.turnOn} disabled={push.busy} className="inline-flex items-center gap-2 text-sm px-3 py-1.5 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60">
+            {push.busy ? <LoaderIcon className="w-4 h-4 animate-spin" /> : '🔔'} Turn on reminders
           </button>
         )}
-        {permission === 'granted' && <span className="text-xs text-green-700 dark:text-green-400">🔔 Reminders on (while Peave is open)</span>}
-        {permission === 'denied' && <span className="text-xs text-gray-500">Notifications are blocked in your browser settings</span>}
+        {push.state === 'on' && (
+          <button onClick={onOpenSettings} className="text-xs text-green-700 dark:text-green-400 hover:underline">🔔 Daily reminders on · change time</button>
+        )}
+        {push.state === 'needs-install' && (
+          <button onClick={onOpenSettings} className="text-xs text-gray-600 dark:text-gray-400 hover:underline">📲 Add Peave to your Home Screen to get reminders</button>
+        )}
+        {push.state === 'blocked' && (
+          <button onClick={onOpenSettings} className="text-xs text-gray-500 hover:underline">Notifications are blocked · how to fix</button>
+        )}
       </div>
+      {push.error && <p className="-mt-2 mb-3 text-sm text-red-600 dark:text-red-400">{push.error}</p>}
 
       {due.length === 0 ? (
         <p className="text-sm text-gray-600 dark:text-gray-400">All done for today. Your plants are happy 🌿</p>

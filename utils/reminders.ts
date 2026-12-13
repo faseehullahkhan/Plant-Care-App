@@ -1,4 +1,5 @@
 import { Plant, Reminder, ReminderType } from '../types';
+import { pushIsOnHere, showLocalNotification } from './push';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -62,22 +63,18 @@ export const describeWhen = (daysLeft: number) => {
   return `in ${daysLeft} days`;
 };
 
-// ---------- Browser notifications ----------
-// Note: without a backend server, notifications only appear while Peave is open in a tab.
-// Real "app closed" push notifications need a server + service worker (a later version).
+// ---------- Alerts while Peave is open ----------
+// When push notifications are on for this device, the Peave server sends one daily reminder
+// (see supabase/functions/push-reminders), even when the app is closed. Then the app doesn't pop up
+// its own alerts too. Without push, the app still alerts while it's open, as before.
 
 const NOTIFIED_KEY = 'peave_notified';
 
 export const notificationsSupported = () => typeof window !== 'undefined' && 'Notification' in window;
 
-export const requestNotificationPermission = async (): Promise<NotificationPermission> => {
-  if (!notificationsSupported()) return 'denied';
-  return Notification.requestPermission();
-};
-
 /** Show one notification per due task per day (so we don't spam the user). */
 export const sendDueNotifications = (reminders: Reminder[]) => {
-  if (!notificationsSupported() || Notification.permission !== 'granted') return;
+  if (!notificationsSupported() || Notification.permission !== 'granted' || pushIsOnHere()) return;
 
   const today = new Date().toDateString();
   let sent: Record<string, string> = {};
@@ -93,7 +90,8 @@ export const sendDueNotifications = (reminders: Reminder[]) => {
     if (sent[key] === today) continue;
 
     const { verb, emoji } = reminderText[r.type];
-    new Notification(`${emoji} ${verb} ${r.plantName}`, {
+    // Through the service worker: Android Chrome throws an error for "new Notification(...)"
+    void showLocalNotification(`${emoji} ${verb} ${r.plantName}`, {
       body: r.daysLeft < 0 ? `This is ${describeWhen(r.daysLeft)}.` : 'Due today.',
       tag: key,
     });

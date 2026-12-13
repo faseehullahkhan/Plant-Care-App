@@ -6,7 +6,8 @@
 
 - **Identify with AI**: upload a plant photo and Peave tells you its name, scientific name, condition and full care profile.
 - **Care profile**: watering, sunlight, temperature, best spot at home, good neighbour plants, and a short history.
-- **Reminders**: water, turn the pot, and repot, with browser notifications while Peave is open.
+- **Reminders**: water, turn the pot, and repot. One push notification a day at the time you choose, even when Peave is closed.
+- **Installable app**: add Peave to your phone's home screen (Android: Install button; iPhone: Share → Add to Home Screen). Opens full screen and works offline.
 - **Nurseries near you**: find plant nurseries, garden centres and florists around you, with directions.
 - **Explore**: browse and search plants, with free photos from Wikipedia.
 - Health check from a photo, growth log, watering history, and dark mode.
@@ -46,7 +47,15 @@ Row Level Security keeps every user's data private.
 
 App name, tagline, Supabase settings and nursery search radius are in `config.ts`. The AI model is set in the AI function.
 
+## Push notifications
+
+- `public/sw.js` (service worker) shows the notifications; `public/manifest.webmanifest` makes Peave installable.
+- `supabase/functions/push-reminders/` sends them. A database job (pg_cron) calls it every hour at :05, and each
+  user gets at most one reminder a day, at their chosen hour (Settings → Plant reminders) in their own time zone.
+- Keys: the public key is `VAPID_PUBLIC_KEY` in `config.ts`. The private key and the job's secret are in
+  Supabase Vault (`push_vapid_private_key`, `push_cron_secret`), never in the code.
+- iPhone/iPad: notifications only work after "Add to Home Screen" (iOS 16.4 or newer). The app shows the steps.
+
 ## Known limits (V1)
 
-- Notifications only show while Peave is open in a tab. Real push notifications need a service worker + push service.
 - Supabase's built-in email sender allows only a few emails per hour. For a real launch, connect your own email provider (SMTP).

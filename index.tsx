@@ -5,8 +5,12 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { enableSpotlight } from './utils/spotlight';
+import { registerServiceWorker } from './utils/push';
+import { captureInstallPrompt } from './utils/install';
 
 enableSpotlight();
+captureInstallPrompt();      // remember Android/desktop's "Install app" offer for our own button
+void registerServiceWorker(); // installable app + push notifications
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

@@ -2,6 +2,7 @@ import React, { createContext, useState, useEffect, useContext, ReactNode, useCa
 import type { Session } from '@supabase/supabase-js';
 import { User } from '../types';
 import { supabase, PHOTO_BUCKET } from '../lib/supabase';
+import { disablePush } from '../utils/push';
 import { uploadPhoto, getPhotoUrl } from '../services/plantsRepo';
 import { APP_URL } from '../config';
 
@@ -121,6 +122,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const logout = async () => {
+    // This device should stop getting this person's plant reminders once they log out
+    await disablePush().catch(err => console.warn('Could not turn off reminders on logout', err));
     await supabase.auth.signOut();
     setCurrentUser(null);
   };

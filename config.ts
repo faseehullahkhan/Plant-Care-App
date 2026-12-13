@@ -19,3 +19,11 @@ export const NURSERY_SEARCH_RADIUS_M = 10000;
 // Row Level Security in the database only lets each user see their own data.
 export const SUPABASE_URL = 'https://wpzfzhlnejujdcelsuvi.supabase.co';
 export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_48BS3Em1TcXT39AlMmlNPQ_UZ1mTY2W';
+
+// Push notifications (plant reminders even when Peave is closed).
+// This is the PUBLIC half of the app's notification key pair, so it's safe in the browser.
+// The private half is only stored in Supabase (Edge Functions → Secrets → VAPID_PRIVATE_KEY).
+export const VAPID_PUBLIC_KEY = 'BB7KqIL-eLvwJunVazOR3558bdThbB3CZWV4xw8jRLxL_FQDiZ4bk5V3JDivbKU66oYfJDonl4zCFaHOLCQ72uM';
+
+// Default time of day (24-hour clock, the user's own time zone) for the daily reminder.
+export const DEFAULT_REMINDER_HOUR = 9;

@@ -2,6 +2,7 @@ import React from 'react';
 import { UpdateProfileForm } from './UpdateProfileForm';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { UpdateAvatarForm } from './UpdateAvatarForm';
+import { NotificationSettings } from '../NotificationSettings';
 
 export const SettingsPage: React.FC = () => {
   return (
@@ -9,7 +10,7 @@ export const SettingsPage: React.FC = () => {
       <div>
         <h2 className="text-3xl font-bold text-gray-800 dark:text-gray-100">Profile & Settings</h2>
         <p className="mt-2 text-gray-600 dark:text-gray-400">
-          Manage your account details, avatar, and password.
+          Manage your account details, avatar, password and reminders.
         </p>
       </div>
 
@@ -18,6 +19,7 @@ export const SettingsPage: React.FC = () => {
           <UpdateAvatarForm />
         </div>
         <div className="lg:col-span-2 space-y-12">
+          <NotificationSettings />
           <UpdateProfileForm />
           <ChangePasswordForm />
         </div>

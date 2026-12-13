@@ -15,6 +15,8 @@ import { SettingsPage } from './components/settings/SettingsPage';
 import { playClick, playDelete, playSuccess } from './utils/soundManager';
 import { Nurseries } from './components/Nurseries';
 import { RemindersPanel } from './components/RemindersPanel';
+import { InstallBanner } from './components/InstallBanner';
+import { refreshPushSubscription } from './utils/push';
 import { getReminders, sendDueNotifications } from './utils/reminders';
 import * as plantsRepo from './services/plantsRepo';
 import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
@@ -112,6 +114,17 @@ const App: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, [userId, userEmail]);
+
+  // Keep this device's push subscription saved for the logged-in user (browsers sometimes renew it)
+  useEffect(() => {
+    if (!userId) return;
+    refreshPushSubscription().catch(err => console.warn('Push refresh failed', err));
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'peave-push-resubscribe') refreshPushSubscription().catch(() => undefined);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, [userId]);
 
   // Plan + usage (for limits and the Plans page)
   const refreshPlanStatus = useCallback(() => {
@@ -325,14 +338,18 @@ const App: React.FC = () => {
 
     if (plants.length === 0) {
       return (
-        <DaylightHero firstName={firstName} plantCount={0} reminders={[]} onAddPlant={openAddPlant} />
+        <>
+          <DaylightHero firstName={firstName} plantCount={0} reminders={[]} onAddPlant={openAddPlant} />
+          <InstallBanner />
+        </>
       );
     }
 
     return (
       <div>
         <DaylightHero firstName={firstName} plantCount={plants.length} reminders={reminders} onAddPlant={openAddPlant} />
-        <RemindersPanel reminders={reminders} onDone={handleReminderDone} />
+        <InstallBanner />
+        <RemindersPanel reminders={reminders} onDone={handleReminderDone} onOpenSettings={() => setCurrentPage('settings')} />
         <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
           <div>
             <h2 className="text-3xl font-extrabold text-gray-900 dark:text-gray-100">Your plants</h2>
