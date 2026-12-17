@@ -33,7 +33,7 @@ export const AuthPage: React.FC = () => {
     >
         <div className="mx-auto w-full max-w-md">
             <div className="flex justify-center items-center gap-3 mb-6 mx-auto w-fit px-5 py-2 rounded-full bg-white/80 backdrop-blur border border-white/60 shadow-md">
-                <LogoMark className="w-9 h-9" />
+                <LogoMark className="w-9 h-9" variant="color" />
                 <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">
                     {APP_NAME}
                 </h1>

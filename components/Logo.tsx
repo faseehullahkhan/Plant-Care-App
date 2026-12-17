@@ -1,25 +1,51 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { APP_NAME } from '../config';
 
-// Peave's logo: a leaf shaped like the letter "P" (patta + leaves), with a lighter leaf inside.
-// Drawn as SVG so it stays sharp at every size.
+// Peave's logo, the "Ribbon P": a bold rounded P (same weight and feel as the Bricolage Grotesque
+// headings) with a fresh leaf growing inside its bowl. Drawn as SVG so it stays sharp at every size.
+// The same shapes are used for the favicon and app icons in /public.
 
 interface LogoMarkProps {
   className?: string;
-  /** "color" = green on light backgrounds, "light" = cream on dark backgrounds */
-  variant?: 'color' | 'light';
+  /**
+   * "auto"  = deep green P on light screens, mint P in dark mode (default)
+   * "color" = always the deep green P (for light cards, even in dark mode)
+   * "light" = always the mint P (for dark backgrounds)
+   */
+  variant?: 'auto' | 'color' | 'light';
 }
 
-export const LogoMark: React.FC<LogoMarkProps> = ({ className = 'w-8 h-8', variant = 'color' }) => (
-  <svg viewBox="0 0 64 64" className={className} role="img" aria-label={`${APP_NAME} logo`}>
-    <path
-      fill={variant === 'light' ? '#F5F8F4' : '#2C7A47'}
-      fillRule="evenodd"
-      d="M10.5 60 V31 C10.5 15 24 4 40 4 C51.5 4 59 10.5 59 20.5 C59 35 47 43 33 44 C26.5 44.5 22.5 47 19 52.5 V60 Z M19 44 C22 38.5 27 35.5 34 34 C44.5 31.5 50.5 24.5 50.5 13.5 C35 14 19 21 19 38 Z"
-    />
-    <path fill="#8CC69A" d="M22 41.5 C21.5 27.5 31 19 47.5 16.5 C46.5 25.5 41.5 30 32 31.8 C27 32.8 23.6 36.2 22 41.5 Z" />
-  </svg>
-);
+const INK = { color: '#123D27', light: '#E8F5E1' };
+
+export const LogoMark: React.FC<LogoMarkProps> = ({ className = 'w-8 h-8', variant = 'auto' }) => {
+  // Unique gradient id per logo, so several logos on one page (or a hidden one) never clash
+  const gradientId = `peave-leaf-${useId().replace(/:/g, '')}`;
+  const inkClass = variant === 'auto' ? 'text-[#123D27] dark:text-[#E8F5E1]' : '';
+  const stroke = variant === 'auto' ? 'currentColor' : INK[variant];
+
+  return (
+    <svg viewBox="0 0 64 64" className={`${className} ${inkClass}`} role="img" aria-label={`${APP_NAME} logo`}>
+      <defs>
+        <linearGradient id={gradientId} x1="27" y1="40" x2="50" y2="16" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#1F9254" />
+          <stop offset="1" stopColor="#A5E36B" />
+        </linearGradient>
+      </defs>
+      {/* the leaf */}
+      <path d="M27.5 39.6 C27.5 26.5 35.8 18.3 49.5 17.2 C49 30.8 40.4 39 27.5 39.6 Z" fill={`url(#${gradientId})`} />
+      <path d="M31.5 35.6 C36 30.6 40.5 26 45.2 21.6" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" fill="none" opacity="0.55" />
+      {/* the P */}
+      <path
+        d="M17 57 V27 C17 15.5 25.5 7.5 36.5 7.5 C47 7.5 53.5 14.8 53.5 23.5 C53.5 33.2 45.8 39.8 35.5 39.8 H27.5"
+        stroke={stroke}
+        strokeWidth="10"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </svg>
+  );
+};
 
 /** Logo mark + "Peave" wordmark side by side */
 export const Logo: React.FC<{ size?: 'sm' | 'md' | 'lg'; showName?: boolean }> = ({ size = 'md', showName = true }) => {
@@ -29,7 +55,7 @@ export const Logo: React.FC<{ size?: 'sm' | 'md' | 'lg'; showName?: boolean }> =
     <span className="inline-flex items-center gap-2">
       <LogoMark className={mark} />
       {showName && (
-        <span className={`${text} font-extrabold tracking-tight text-gray-900 dark:text-gray-100`}>{APP_NAME}</span>
+        <span className={`font-display ${text} font-extrabold tracking-tight text-gray-900 dark:text-gray-100`}>{APP_NAME}</span>
       )}
     </span>
   );

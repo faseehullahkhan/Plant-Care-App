@@ -79,13 +79,19 @@ const guideSchema = {
     tips: { type: Type.ARRAY, items: { type: Type.STRING }, description: "4-6 practical tips, one sentence each." },
     funFacts: { type: Type.ARRAY, items: { type: Type.STRING }, description: "2-4 interesting, well-established facts. No made-up numbers." },
   },
-  required: ["isPlant"],
+  // Every section is required, so the AI can't answer with a half-empty guide
+  required: [
+    "isPlant", "scientificName", "family", "origin", "overview", "difficulty", "petSafety", "light", "watering",
+    "seasons", "soilAndPot", "waterQuality", "commonProblems", "propagation", "tips", "funFacts",
+  ],
 };
 
 const ai = new GoogleGenAI({ apiKey: Deno.env.get("GEMINI_API_KEY") ?? "" });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function generateJson(prompt: string, schema: unknown) {
+/** Ask Gemini for JSON. Busy, cut-off or incomplete answers are retried (the last try on a backup model). */
+// deno-lint-ignore no-explicit-any
+async function generateJson(prompt: string, schema: unknown, isComplete: (answer: any) => boolean = () => true) {
   let lastStatus = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const model = attempt === 3 && FALLBACK_MODEL ? FALLBACK_MODEL : AI_MODEL;
@@ -97,20 +103,22 @@ async function generateJson(prompt: string, schema: unknown) {
           responseMimeType: "application/json",
           responseSchema: schema,
           temperature: 0.3,
-          maxOutputTokens: 4096,
+          maxOutputTokens: 8192, // a full guide is long; a cut-off answer would be retried
           abortSignal: AbortSignal.timeout(30_000),
         },
       });
       const text = (res.text ?? "").trim();
       if (!text) throw Object.assign(new Error("Empty AI answer"), { status: 502 });
-      return JSON.parse(text);
+      const answer = JSON.parse(text);
+      if (!isComplete(answer)) throw Object.assign(new Error("Incomplete AI answer"), { status: 502 });
+      return answer;
     } catch (err) {
       // deno-lint-ignore no-explicit-any
       const status = (err as any)?.status ?? 0;
       if (status === 429) throw new UserError("The free AI limit is used up for now. Please try again in a minute.", 429);
       if (status !== 404) lastStatus = status;
       console.error(`Guide attempt ${attempt} (${model}) failed:`, status || (err as Error)?.name, (err as Error)?.message?.slice(0, 200));
-      if (attempt < 3) await wait(800 * attempt);
+      if (attempt < 3) await wait(status === 503 ? 2500 * attempt : 800 * attempt); // busy: give Google a moment
     }
   }
   if (lastStatus === 503) throw new UserError("The AI is very busy right now. Please try again in a minute.", 503);
@@ -123,9 +131,14 @@ Karachi: hot, semi-arid coastal city. Summer heatwaves of 40°C or more, strong 
 tap water that is often hard or salty and many homes use water tankers (salt builds up in pots), humid sea air, a July-September monsoon,
 a mild dry winter. Most people grow in pots on balconies, windowsills and rooftops; indoor light is often limited and air-conditioning dries the air.
 Write simple, practical English. Only state facts you are confident about; leave out anything uncertain. Use °C.
-If "${name}" is not a real plant, set isPlant to false and leave the rest empty.`, guideSchema);
+Fill in every field. If "${name}" is not a real plant, set isPlant to false and use empty text and empty lists for the rest.`,
+    guideSchema,
+    // A real plant needs at least the main sections; otherwise ask again
+    (g) => g?.isPlant === false ||
+      (typeof g?.overview === "string" && g.overview.length > 20 && typeof g?.watering === "string" &&
+        !!g?.seasons?.summer && Array.isArray(g?.tips) && g.tips.length > 0),
+  );
   if (!guide?.isPlant) return { isPlant: false };
-  if (typeof guide.overview !== "string") throw new UserError("The AI didn't answer properly this time. Please try again.", 502);
   return guide;
 };
 
