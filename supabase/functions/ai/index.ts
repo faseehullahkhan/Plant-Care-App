@@ -11,8 +11,10 @@ import { GoogleGenAI, Type } from "npm:@google/genai@1";
 const AI_MODEL = Deno.env.get("AI_MODEL") ?? "gemini-3.5-flash-lite";
 const BROWSE_DAILY_LIMIT = Number(Deno.env.get("AI_BROWSE_DAILY_LIMIT") ?? "30");
 
-// Which actions count as a "scan" (limited per month by plan). Explore browsing is counted separately.
-const BROWSE_ACTIONS = new Set(["popular", "search"]);
+// Which actions count as a "scan" (limited per month by plan): photo identify, care tips, health checks.
+// Light text-only lookups share a daily cap instead, so a user who has used all their scans can still
+// browse Explore and add plants by typing the name (careInfo).
+const BROWSE_ACTIONS = new Set(["popular", "search", "careInfo"]);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -407,17 +409,11 @@ Deno.serve(async (req: Request) => {
     const handler = actions[body?.action];
     if (!handler) throw new UserError("Unknown action.");
 
-    // Count this call, then check it against the user's plan
+    // Check the user's allowance first; only requests that are allowed are counted
     const kind = BROWSE_ACTIONS.has(body.action) ? "browse" : "scan";
-    const { data: usageRows, error: usageError } = await admin.rpc("increment_ai_usage", { p_user: user.id, p_kind: kind });
-    if (usageError) throw usageError;
-    const usage = (usageRows as { today_count: number; month_count: number }[])[0];
-
-    if (kind === "browse") {
-      if (usage.today_count > BROWSE_DAILY_LIMIT) {
-        throw new UserError("You've explored a lot today! Explore resets tomorrow.", 429);
-      }
-    } else {
+    let monthlyLimit: number | null = null;
+    let planName = "";
+    if (kind === "scan") {
       const { data: plan, error: planError } = await admin
         .from("profiles")
         .select("plans(name, monthly_scans)")
@@ -426,16 +422,33 @@ Deno.serve(async (req: Request) => {
       if (planError) throw planError;
       // deno-lint-ignore no-explicit-any
       const p = (plan as any).plans as { name: string; monthly_scans: number };
-      if (usage.month_count > p.monthly_scans) {
-        throw new UserError(
-          `You've used all ${p.monthly_scans} AI scans on the ${p.name} plan this month. Upgrade for more scans.`,
-          429,
-        );
-      }
+      monthlyLimit = p.monthly_scans;
+      planName = p.name;
+    }
+    const { data: quotaRows, error: quotaError } = await admin.rpc("use_ai_quota", {
+      p_user: user.id,
+      p_kind: kind,
+      p_daily_limit: kind === "browse" ? BROWSE_DAILY_LIMIT : null,
+      p_monthly_limit: monthlyLimit,
+    });
+    if (quotaError) throw quotaError;
+    const quota = (quotaRows as { allowed: boolean }[])[0];
+    if (!quota?.allowed) {
+      if (kind === "browse") throw new UserError("You've used a lot of AI lookups today. They reset tomorrow.", 429);
+      throw new UserError(
+        `You've used all ${monthlyLimit} AI scans on the ${planName} plan this month. You can still add plants by typing their name. Upgrade for more scans.`,
+        429,
+      );
     }
 
     const ctx = await buildKarachiContext(admin, body?.plant?.spot);
-    return json({ data: await handler(body, ctx) });
+    try {
+      return json({ data: await handler(body, ctx) });
+    } catch (err) {
+      // The AI failed (busy, bad answer, bad photo): give the scan back
+      await admin.rpc("refund_ai_usage", { p_user: user.id, p_kind: kind });
+      throw err;
+    }
   } catch (err) {
     if (err instanceof UserError) return json({ error: err.message }, err.status);
     console.error(err);

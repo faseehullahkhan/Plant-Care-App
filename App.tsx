@@ -219,7 +219,14 @@ const App: React.FC = () => {
     setError(null);
     try {
       // If the AI already identified this plant, reuse that result (saves an AI call).
-      const careInfo = profile ?? await getPlantCareInfo(plantName);
+      // If the AI can't help right now (busy or daily limit), still add the plant with safe defaults.
+      let careInfo: PlantCareProfile;
+      try {
+        careInfo = profile ?? await getPlantCareInfo(plantName);
+      } catch (aiError) {
+        console.warn('Care info unavailable, using defaults', aiError);
+        careInfo = { wateringFrequency: 5, sunlight: 'Bright, indirect light', temperature: '18-32°C' };
+      }
 
       // Save to the database and upload the photo to private storage
       const newPlant = await plantsRepo.addPlant({
