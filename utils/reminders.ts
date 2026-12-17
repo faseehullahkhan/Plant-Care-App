@@ -1,4 +1,5 @@
 import { Plant, Reminder, ReminderType } from '../types';
+import { adjustWatering, DayWeather } from '../supabase/functions/push-reminders/weatherRules';
 import { pushIsOnHere, showLocalNotification } from './push';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,13 +24,19 @@ const makeReminder = (plant: Plant, type: ReminderType, dueDate: Date): Reminder
   daysLeft: Math.round((startOfDay(dueDate).getTime() - startOfDay(new Date()).getTime()) / DAY_MS),
 });
 
-/** Work out the next water / rotate / repot date for every plant. */
-export const getReminders = (plants: Plant[]): Reminder[] => {
+/**
+ * Work out the next water / rotate / repot date for every plant.
+ * With today's Karachi weather, watering follows the same rules as the daily notification:
+ * a day early on hot days for outdoor pots, and "you can skip" for exposed pots when it rains.
+ */
+export const getReminders = (plants: Plant[], today?: DayWeather | null): Reminder[] => {
   const reminders: Reminder[] = [];
 
   for (const plant of plants) {
-    // Water: last watered + watering frequency
-    reminders.push(makeReminder(plant, 'water', addDays(plant.lastWatered, plant.wateringFrequency)));
+    // Water: last watered + watering frequency, adjusted for the weather
+    const water = makeReminder(plant, 'water', addDays(plant.lastWatered, plant.wateringFrequency));
+    const adj = adjustWatering(water.daysLeft, plant.spot, today ?? null);
+    reminders.push({ ...water, daysLeft: adj.daysLeft, note: adj.note, skip: adj.skip });
 
     // Rotate: last rotated (or the day it was added) + rotate interval
     if (plant.rotateEveryDays) {
@@ -85,14 +92,14 @@ export const sendDueNotifications = (reminders: Reminder[]) => {
   }
 
   for (const r of reminders) {
-    if (r.daysLeft > 0) continue;
+    if (r.daysLeft > 0 || r.skip) continue;
     const key = `${r.plantId}:${r.type}`;
     if (sent[key] === today) continue;
 
     const { verb, emoji } = reminderText[r.type];
     // Through the service worker: Android Chrome throws an error for "new Notification(...)"
     void showLocalNotification(`${emoji} ${verb} ${r.plantName}`, {
-      body: r.daysLeft < 0 ? `This is ${describeWhen(r.daysLeft)}.` : 'Due today.',
+      body: r.note ? `${r.note}.` : r.daysLeft < 0 ? `This is ${describeWhen(r.daysLeft)}.` : 'Due today.',
       tag: key,
     });
     sent[key] = today;

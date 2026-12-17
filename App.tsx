@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Plant, AiHealthReport, GrowthEntry, PlantCareProfile, Reminder } from './types';
+import { Plant, AiHealthReport, GrowthEntry, PlantCareProfile, PlantSpot, Reminder } from './types';
 import { getPlantCareInfo, getAiHealthCheck, identifyPlant } from './services/geminiService';
 import { PlantCard } from './components/PlantCard';
 import { AddPlantModal } from './components/AddPlantModal';
@@ -16,6 +16,9 @@ import { playClick, playDelete, playSuccess } from './utils/soundManager';
 import { Nurseries } from './components/Nurseries';
 import { RemindersPanel } from './components/RemindersPanel';
 import { InstallBanner } from './components/InstallBanner';
+import { WeatherCard } from './components/WeatherCard';
+import { loadKarachiWeather, karachiDate, DayWeather } from './services/weatherService';
+import { dayFor } from './supabase/functions/push-reminders/weatherRules';
 import { refreshPushSubscription } from './utils/push';
 import { getReminders, sendDueNotifications } from './utils/reminders';
 import * as plantsRepo from './services/plantsRepo';
@@ -210,6 +213,7 @@ const App: React.FC = () => {
     imageFile: File,
     lastWateredDate: string,
     profile?: PlantCareProfile & { condition?: string },
+    spot?: PlantSpot,
   ) => {
     setIsLoading(true);
     setError(null);
@@ -230,6 +234,7 @@ const App: React.FC = () => {
         rotateEveryDays: careInfo.rotateEveryDays,
         repotEveryMonths: careInfo.repotEveryMonths,
         condition: profile?.condition,
+        spot,
         lastWatered: new Date(lastWateredDate).toISOString(),
         wateringHistory: [new Date(lastWateredDate).toISOString()],
         notes: '',
@@ -279,6 +284,11 @@ const App: React.FC = () => {
     playClick();
   }, [changePlant]);
 
+  const handleUpdatePlantSpot = useCallback((plantId: string, spot: PlantSpot | undefined) => {
+    changePlant(plantId, () => ({ spot }));
+    playClick();
+  }, [changePlant]);
+
   const handleDeletePlant = useCallback((plantId: string) => {
     const plant = plantsRef.current.find(p => p.id === plantId);
     if (!plant) return;
@@ -306,14 +316,26 @@ const App: React.FC = () => {
     setHealthCheckImageUrl(null);
   };
 
-  const reminders = useMemo(() => getReminders(plants), [plants]);
+  // Karachi weather (refreshed hourly on the server); reload every 30 minutes while Peave is open
+  const [weatherDays, setWeatherDays] = useState<DayWeather[]>([]);
+  useEffect(() => {
+    if (!userId) return;
+    const load = () => loadKarachiWeather().then(w => setWeatherDays(w.days)).catch(() => undefined);
+    load();
+    const timer = setInterval(load, 30 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [userId]);
+  const todayWeather = dayFor(weatherDays, karachiDate());
+  const tomorrowWeather = dayFor(weatherDays, karachiDate(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+
+  const reminders = useMemo(() => getReminders(plants, todayWeather), [plants, todayWeather]);
 
   // Send browser notifications for due tasks now, and re-check every 30 minutes while the app is open
   useEffect(() => {
     sendDueNotifications(reminders);
-    const timer = setInterval(() => sendDueNotifications(getReminders(plants)), 30 * 60 * 1000);
+    const timer = setInterval(() => sendDueNotifications(getReminders(plants, todayWeather)), 30 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [reminders, plants]);
+  }, [reminders, plants, todayWeather]);
 
   const sortedPlants = useMemo(() => {
     if (sortOrder === 'watering') {
@@ -341,6 +363,7 @@ const App: React.FC = () => {
         <>
           <DaylightHero firstName={firstName} plantCount={0} reminders={[]} onAddPlant={openAddPlant} />
           <InstallBanner />
+          <WeatherCard today={todayWeather} tomorrow={tomorrowWeather} />
         </>
       );
     }
@@ -349,6 +372,7 @@ const App: React.FC = () => {
       <div>
         <DaylightHero firstName={firstName} plantCount={plants.length} reminders={reminders} onAddPlant={openAddPlant} />
         <InstallBanner />
+        <WeatherCard today={todayWeather} tomorrow={tomorrowWeather} />
         <RemindersPanel reminders={reminders} onDone={handleReminderDone} onOpenSettings={() => setCurrentPage('settings')} />
         <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
           <div>
@@ -487,6 +511,7 @@ const App: React.FC = () => {
           onClose={() => setDetailedPlant(null)}
           onAddGrowthEntry={handleAddGrowthEntry}
           onUpdateNickname={handleUpdatePlantNickname}
+          onUpdateSpot={handleUpdatePlantSpot}
         />
       )}
 

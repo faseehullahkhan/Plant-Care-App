@@ -1,7 +1,7 @@
 // Saves and loads plants from the Supabase database, and photos from Supabase Storage.
 // Row Level Security in the database makes sure each user only ever sees their own plants.
 import { supabase, PHOTO_BUCKET } from '../lib/supabase';
-import { GrowthEntry, Plant } from '../types';
+import { GrowthEntry, Plant, PlantSpot } from '../types';
 
 const SIGNED_URL_SECONDS = 60 * 60 * 24; // photo links last one day, then the app asks for fresh ones
 
@@ -29,6 +29,7 @@ interface PlantRow {
   watering_history: string[];
   growth_history: GrowthEntry[];
   created_at: string;
+  spot: PlantSpot | null;
 }
 
 const rowToPlant = (row: PlantRow, imageUrl = ''): Plant => ({
@@ -54,6 +55,7 @@ const rowToPlant = (row: PlantRow, imageUrl = ''): Plant => ({
   wateringHistory: row.watering_history ?? [],
   growthHistory: row.growth_history ?? [],
   addedAt: row.created_at,
+  spot: row.spot ?? undefined,
 });
 
 // Only the fields that changed are sent to the database
@@ -81,6 +83,7 @@ const plantToRow = (p: Partial<Plant>): Partial<PlantRow> => {
   set('last_repotted', p.lastRepotted);
   set('watering_history', p.wateringHistory);
   set('growth_history', p.growthHistory);
+  if ('spot' in p) row.spot = p.spot ?? null;
   return row;
 };
 

@@ -47,6 +47,18 @@ Row Level Security keeps every user's data private.
 
 App name, tagline, Supabase settings and nursery search radius are in `config.ts`. The AI model is set in the AI function.
 
+## Karachi-smart care
+
+- **Weather**: Karachi's forecast comes from [MET Norway](https://api.met.no) (free, no account, CC BY 4.0, credited in the app).
+  The hourly reminder job (`supabase/functions/push-reminders/weather.ts`) refreshes it at most once an hour into the
+  `weather` table; the app and the AI only read that table.
+- **Rules** (`supabase/functions/push-reminders/weatherRules.ts`, shared by the app and the server):
+  hot day (35°C+) → outdoor pots due tomorrow are watered today; heatwave (40°C+) → alert + evening watering;
+  rain (2 mm+) → rooftop and sunny-balcony pots can skip watering.
+- **Where a plant lives** (`plants.spot`): indoors, balcony shade, balcony sun or rooftop; set when adding a plant or in its details.
+- **AI**: every prompt in `supabase/functions/ai` includes Karachi's conditions (heat, dust, salty/tanker water,
+  humidity), the season, today's forecast and the plant's spot.
+
 ## Push notifications
 
 - `public/sw.js` (service worker) shows the notifications; `public/manifest.webmanifest` makes Peave installable.

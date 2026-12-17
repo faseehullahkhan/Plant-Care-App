@@ -24,6 +24,7 @@ const plantSummary = (plant: Plant) => ({
   name: plant.name,
   lastWatered: plant.lastWatered,
   wateringFrequency: plant.wateringFrequency,
+  spot: plant.spot, // where it lives, so advice fits a rooftop vs. indoors
 });
 
 export const getPlantCareInfo = (plantName: string) =>

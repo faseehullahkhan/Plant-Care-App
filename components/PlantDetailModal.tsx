@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Plant, GrowthEntry } from '../types';
+import { Plant, GrowthEntry, PlantSpot } from '../types';
+import { SpotPicker } from './SpotPicker';
 import { LeafIcon, XIcon, RulerIcon, ChartBarIcon, PlusIcon, CalendarIcon, TrendingUpIcon, PencilIcon } from './Icons';
 import { WateringChart } from './WateringChart';
 import { GrowthChart } from './GrowthChart';
@@ -9,9 +10,10 @@ interface PlantDetailModalProps {
   onClose: () => void;
   onAddGrowthEntry: (plantId: string, entry: Omit<GrowthEntry, 'id'>) => void;
   onUpdateNickname: (plantId: string, nickname: string) => void;
+  onUpdateSpot: (plantId: string, spot: PlantSpot | undefined) => void;
 }
 
-export const PlantDetailModal: React.FC<PlantDetailModalProps> = ({ plant, onClose, onAddGrowthEntry, onUpdateNickname }) => {
+export const PlantDetailModal: React.FC<PlantDetailModalProps> = ({ plant, onClose, onAddGrowthEntry, onUpdateNickname, onUpdateSpot }) => {
     const [height, setHeight] = useState('');
     const [notes, setNotes] = useState('');
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -152,6 +154,13 @@ export const PlantDetailModal: React.FC<PlantDetailModalProps> = ({ plant, onClo
                                 </div>
                             </div>
                         </div>
+                    </section>
+
+                    {/* Where it lives: drives heat/rain advice and the AI's tips */}
+                    <section className="bg-white dark:bg-slate-800 p-4 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 space-y-2">
+                        <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200">Where does it live?</h3>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Peave uses this with Karachi's weather: outdoor pots get water earlier on hot days, and rooftop or sunny-balcony pots can skip watering when it rains.</p>
+                        <SpotPicker value={plant.spot} onChange={spot => onUpdateSpot(plant.id, spot)} compact />
                     </section>
 
                     {/* Peave care profile (from AI) */}

@@ -1,3 +1,6 @@
+import type { PlantSpot } from './supabase/functions/push-reminders/weatherRules';
+export type { PlantSpot } from './supabase/functions/push-reminders/weatherRules';
+
 export interface GrowthEntry {
   id: string;
   date: string; // ISO date string
@@ -30,6 +33,7 @@ export interface Plant {
   addedAt?: string;            // ISO date the plant joined the garden
   lastRotated?: string;        // ISO date
   lastRepotted?: string;       // ISO date
+  spot?: PlantSpot;            // where it lives: indoors, balcony (shade/sun), rooftop
 }
 
 // Everything the AI returns about a plant's care (used when adding a plant).
@@ -62,6 +66,8 @@ export interface Reminder {
   type: ReminderType;
   dueDate: Date;
   daysLeft: number;     // negative = overdue
+  note?: string;        // weather advice, e.g. "37°C today: water a day early, in the evening"
+  skip?: boolean;       // rain will water it today
 }
 
 export interface Nursery {

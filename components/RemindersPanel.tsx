@@ -50,7 +50,13 @@ export const RemindersPanel: React.FC<RemindersPanelProps> = ({ reminders, onDon
               <li key={`${r.plantId}-${r.type}`} className="flex items-center justify-between gap-3 py-2.5">
                 <div>
                   <p className="font-medium text-gray-800 dark:text-gray-200">{t.emoji} {t.verb} <span className="font-semibold">{r.plantName}</span></p>
-                  <p className={`text-xs ${r.daysLeft < 0 ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}>{describeWhen(r.daysLeft)}</p>
+                  {r.skip ? (
+                    <p className="text-xs text-sky-700 dark:text-sky-400">🌧️ {r.note}</p>
+                  ) : (
+                    <p className={`text-xs ${r.daysLeft < 0 ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      {r.note ? `🔥 ${r.note}` : describeWhen(r.daysLeft)}
+                    </p>
+                  )}
                 </div>
                 <button
                   onClick={() => onDone(r)}

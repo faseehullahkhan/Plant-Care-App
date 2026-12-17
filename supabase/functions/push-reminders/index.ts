@@ -5,6 +5,8 @@
 //     For each user whose local time has reached their reminder hour (default 9 AM) and who hasn't been
 //     reminded today, it works out which plants need watering / turning / repotting and sends ONE summary
 //     notification to each of their devices.
+//     It also refreshes Karachi's weather (MET Norway) and adjusts the advice: water a day early on hot
+//     days, skip exposed pots when it rains, and send a heatwave alert for outdoor plants.
 //  2. By a logged-in user from Settings ("Send a test notification"), with their normal login token.
 //
 // Keys: the VAPID private key and the cron secret are kept in Supabase Vault (encrypted in the database)
@@ -12,6 +14,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { sendPush, VapidKeys } from "./webpush.ts";
+import { refreshWeather } from "./weather.ts";
+import { adjustWatering, dayFor, DayWeather, HEATWAVE_C, isOutdoor, PlantSpot } from "./weatherRules.ts";
 
 // The public half of the key pair (same value as VAPID_PUBLIC_KEY in the app's config.ts)
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") ??
@@ -79,10 +83,11 @@ interface PlantRow {
   repot_every_months: number | null;
   last_repotted: string | null;
   created_at: string;
+  spot: PlantSpot | null;
 }
 
 type TaskType = "water" | "rotate" | "repot";
-interface Task { plant: string; type: TaskType; daysLeft: number }
+interface Task { plant: string; type: TaskType; daysLeft: number; note?: string }
 
 const TASK_TEXT: Record<TaskType, { verb: string; emoji: string }> = {
   water: { verb: "Water", emoji: "💧" },
@@ -90,11 +95,24 @@ const TASK_TEXT: Record<TaskType, { verb: string; emoji: string }> = {
   repot: { verb: "Repot", emoji: "🪴" },
 };
 
-const dueTasks = (plants: PlantRow[], today: string, tz: string): Task[] => {
+/** Due tasks for one user, adjusted for today's weather when we have it (Karachi users). */
+const dueTasks = (plants: PlantRow[], today: string, tz: string, weather: DayWeather | null) => {
   const tasks: Task[] = [];
+  const skippedForRain: string[] = [];
   const add = (plant: PlantRow, type: TaskType, due: Date) => {
-    const daysLeft = dayDiff(localParts(due, tz).date, today);
-    if (daysLeft <= 0) tasks.push({ plant: plant.nickname || plant.name, type, daysLeft });
+    const name = plant.nickname || plant.name;
+    let daysLeft = dayDiff(localParts(due, tz).date, today);
+    let note: string | undefined;
+    if (type === "water") {
+      const adj = adjustWatering(daysLeft, plant.spot, weather);
+      if (adj.skip) {
+        if (daysLeft <= 0) skippedForRain.push(name);
+        return;
+      }
+      daysLeft = adj.daysLeft;
+      note = adj.note;
+    }
+    if (daysLeft <= 0) tasks.push({ plant: name, type, daysLeft, note });
   };
   for (const p of plants) {
     add(p, "water", new Date(Date.parse(p.last_watered) + p.watering_frequency * DAY_MS));
@@ -110,18 +128,36 @@ const dueTasks = (plants: PlantRow[], today: string, tz: string): Task[] => {
   }
   // Watering first (most urgent for the plant), then turning, then repotting; most overdue first within each
   const order: Record<TaskType, number> = { water: 0, rotate: 1, repot: 2 };
-  return tasks.sort((a, b) => order[a.type] - order[b.type] || a.daysLeft - b.daysLeft);
+  tasks.sort((a, b) => order[a.type] - order[b.type] || a.daysLeft - b.daysLeft);
+  return { tasks, skippedForRain };
 };
 
 const whenText = (daysLeft: number) =>
   daysLeft === 0 ? "Due today." : daysLeft === -1 ? "1 day overdue." : `${-daysLeft} days overdue.`;
 
-const buildMessage = (tasks: Task[]) => {
+/** The weather line that goes at the top of today's notification, if the weather matters for this user. */
+const weatherLine = (weather: DayWeather | null, plants: PlantRow[], skippedForRain: string[]) => {
+  if (!weather) return "";
+  if (skippedForRain.length) {
+    const names = skippedForRain.slice(0, 3).join(", ") + (skippedForRain.length > 3 ? "…" : "");
+    return `🌧️ Rain expected today, so skip watering ${names}.`;
+  }
+  if (weather.maxC >= HEATWAVE_C && plants.some((p) => isOutdoor(p.spot) || !p.spot)) {
+    return `🔥 Heatwave today (${Math.round(weather.maxC)}°C): water outdoor plants in the evening and shade delicate ones.`;
+  }
+  return "";
+};
+
+const buildMessage = (tasks: Task[], extraLine: string) => {
+  const top = extraLine ? `${extraLine}\n` : "";
+  if (tasks.length === 0) {
+    return { title: "🌿 Plant weather alert", body: extraLine, tag: "peave-daily", url: "./" };
+  }
   if (tasks.length === 1) {
     const t = tasks[0];
     return {
       title: `${TASK_TEXT[t.type].emoji} ${TASK_TEXT[t.type].verb} ${t.plant}`,
-      body: `${whenText(t.daysLeft)} Tap to open Peave and mark it done.`,
+      body: top + (t.note ? `${t.note}. ` : whenText(t.daysLeft) + " ") + "Tap to open Peave and mark it done.",
       tag: "peave-daily",
       url: "./",
     };
@@ -130,7 +166,7 @@ const buildMessage = (tasks: Task[]) => {
   const more = tasks.length - shown.length;
   return {
     title: `🌿 ${tasks.length} plant tasks today`,
-    body: shown.join("\n") + (more > 0 ? `\n…and ${more} more` : ""),
+    body: top + shown.join("\n") + (more > 0 ? `\n…and ${more} more` : ""),
     tag: "peave-daily",
     url: "./",
   };
@@ -183,11 +219,16 @@ const chunk = <T,>(list: T[], size: number) =>
 /** Hourly job: remind everyone whose reminder time has come today. */
 const runDaily = async (admin: SupabaseClient) => {
   const now = new Date();
+  // Keep Karachi's forecast fresh for the app and the AI, even before anyone has reminders on
+  const karachiDays = await refreshWeather(admin);
   const { data: subsData, error: subsErr } = await admin.from("push_subscriptions").select("id, user_id, endpoint, p256dh, auth");
   if (subsErr) throw subsErr;
   const subs = (subsData ?? []) as SubRow[];
   const userIds = [...new Set(subs.map((s) => s.user_id))];
-  const summary = { users: userIds.length, reminded: 0, nothingDue: 0, sent: 0, failed: 0, removed: 0 };
+  const summary = {
+    users: userIds.length, reminded: 0, nothingDue: 0, sent: 0, failed: 0, removed: 0,
+    weatherDays: karachiDays.length, todayWeather: dayFor(karachiDays, localParts(now, "Asia/Karachi").date),
+  };
   if (!userIds.length) return summary;
 
   for (const ids of chunk(userIds, 200)) {
@@ -206,15 +247,19 @@ const runDaily = async (admin: SupabaseClient) => {
 
     const { data: plantsData, error: plErr } = await admin
       .from("plants")
-      .select("id, user_id, name, nickname, watering_frequency, last_watered, rotate_every_days, last_rotated, repot_every_months, last_repotted, created_at")
+      .select("id, user_id, name, nickname, watering_frequency, last_watered, rotate_every_days, last_rotated, repot_every_months, last_repotted, created_at, spot")
       .in("user_id", ready.map((r) => r.id));
     if (plErr) throw plErr;
     const plants = (plantsData ?? []) as PlantRow[];
 
     for (const user of ready) {
-      const tasks = dueTasks(plants.filter((p) => p.user_id === user.id), user.today, user.tz);
-      if (tasks.length) {
-        const r = await sendToDevices(admin, subs.filter((s) => s.user_id === user.id), buildMessage(tasks));
+      const mine = plants.filter((p) => p.user_id === user.id);
+      // Karachi weather only for people on Pakistan time (Peave is Karachi-first for now)
+      const weather = user.tz === "Asia/Karachi" ? dayFor(karachiDays, user.today) : null;
+      const { tasks, skippedForRain } = dueTasks(mine, user.today, user.tz, weather);
+      const extra = weatherLine(weather, mine, skippedForRain);
+      if (tasks.length || extra) {
+        const r = await sendToDevices(admin, subs.filter((s) => s.user_id === user.id), buildMessage(tasks, extra));
         summary.reminded++;
         summary.sent += r.sent;
         summary.failed += r.failed;

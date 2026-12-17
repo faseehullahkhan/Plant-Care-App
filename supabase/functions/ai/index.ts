@@ -2,6 +2,8 @@
 // - Only logged-in users can call it (Supabase checks the login token)
 // - AI scans are limited per month by the user's plan (Free / Plus / Pro); Explore browsing has a daily cap
 // - Prompts and response formats live here, so the browser can only ask for known actions
+// - Every answer is written for Karachi: local climate, the season, today's weather (from the
+//   public.weather table, kept fresh by the push-reminders function) and where the plant lives
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { GoogleGenAI, Type } from "npm:@google/genai@1";
@@ -233,6 +235,55 @@ async function generateJson(contents: unknown, schema: unknown) {
   throw new UserError("The AI didn't answer properly this time. Please try again.", 502);
 }
 
+// ---------------- Karachi context ----------------
+
+const SPOT_TEXT: Record<string, string> = {
+  indoor: "indoors, near a window",
+  balcony_shade: "on a shaded balcony (outside, little direct sun)",
+  balcony_sun: "on a sunny balcony (outside, a few hours of direct sun)",
+  rooftop: "on a rooftop or in open sun most of the day",
+};
+
+const karachiToday = () => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(new Date()).map((p) => [p.type, p.value]),
+  );
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, month: Number(parts.month) };
+};
+
+const seasonText = (month: number) => {
+  if (month === 12 || month <= 2) return "winter: mild and dry, roughly 12-27°C, cool nights; most plants grow slowly and need less water";
+  if (month <= 6) return "hot pre-monsoon summer: often 35-42°C with heatwaves and strong sun; pots dry out fast";
+  if (month <= 9) return "monsoon season: humid and cloudy with occasional heavy rain; risk of fungus, pests and waterlogged pots";
+  return "post-monsoon: warm and dry, still hot in October and cooling in November";
+};
+
+/** Facts about Karachi that every prompt gets, so advice fits local homes. */
+// deno-lint-ignore no-explicit-any
+const buildKarachiContext = async (admin: any, spot?: unknown): Promise<string> => {
+  const { date, month } = karachiToday();
+  let weatherText = "";
+  try {
+    const { data } = await admin.from("weather").select("days").eq("city", "Karachi").maybeSingle();
+    // deno-lint-ignore no-explicit-any
+    const day = (data?.days as any[] | null)?.find((d) => d.date === date);
+    if (day) {
+      weatherText = `Today's forecast in Karachi: high ${Math.round(day.maxC)}°C, low ${Math.round(day.minC)}°C, ` +
+        `about ${day.rainMm} mm rain, average humidity ${day.humidity}%.`;
+    }
+  } catch { /* no weather is fine */ }
+  const where = typeof spot === "string" && SPOT_TEXT[spot] ? `This plant lives ${SPOT_TEXT[spot]}.` : "";
+  return `
+Context: the user lives in Karachi, Pakistan (hot, semi-arid, coastal city). Today is ${date}; it is ${seasonText(month)}.
+${weatherText}
+${where}
+Karachi conditions to keep in mind: summer heatwaves of 40°C or more and strong afternoon sun; dust and sea salt settling on leaves;
+tap water that is often hard or salty, and many homes rely on water tankers, so salt can build up in pots (white crust on soil, brown leaf tips);
+humid sea air, especially near the coast and in the monsoon; most people grow in pots on balconies, windowsills and rooftops; indoor light is often limited and air-conditioning dries the air.
+Give advice that fits these conditions and that people can follow with things sold in Karachi nurseries. When the season or today's weather changes the advice, say so briefly. Use simple, friendly English. Use °C.`.trim();
+};
+
 // ---------------- Actions ----------------
 
 // deno-lint-ignore no-explicit-any
@@ -245,15 +296,18 @@ function checkPlant(p: unknown): Plant {
 }
 
 // deno-lint-ignore no-explicit-any
-const actions: Record<string, (body: any) => Promise<unknown>> = {
-  async identify(body) {
+const actions: Record<string, (body: any, ctx: string) => Promise<unknown>> = {
+  async identify(body, ctx) {
     const image = checkImage(body.image);
     const result = await generateJson({
       parts: [
         { inlineData: image },
         { text: `You are a plant expert. Look at this photo.
 1. If it does NOT clearly show a plant, set isPlant to false and give a short notPlantMessage.
-2. If it does, set isPlant to true, identify the plant (common name + scientific name), say how confident you are (0-100), describe its visible condition in one sentence, and fill in its full care profile.` },
+2. If it does, set isPlant to true, identify the plant (common name + scientific name), say how confident you are (0-100), describe its visible condition in one sentence, and fill in its full care profile.
+Set wateringFrequency for a potted plant in Karachi in the current season, and write placement and sunlight for a Karachi home.
+
+${ctx}` },
       ],
     }, plantIdentificationSchema);
     if (result.isPlant && (!result.name || typeof result.wateringFrequency !== "number")) {
@@ -262,16 +316,19 @@ const actions: Record<string, (body: any) => Promise<unknown>> = {
     return result;
   },
 
-  async careInfo(body) {
+  async careInfo(body, ctx) {
     const name = cleanText(body.plantName);
-    const info = await generateJson(`For a plant named '${name}', provide its full care profile for a home grower.`, plantCareSchema);
+    const info = await generateJson(
+      `For a plant named '${name}', provide its full care profile for a home grower. Set wateringFrequency for a potted plant in Karachi in the current season, and write placement and sunlight for a Karachi home.\n\n${ctx}`,
+      plantCareSchema,
+    );
     if (typeof info.wateringFrequency !== "number" || typeof info.sunlight !== "string") {
       throw new UserError(`Could not get care information for ${name}.`);
     }
     return info;
   },
 
-  async careTip(body) {
+  async careTip(body, ctx) {
     const plant = checkPlant(body.plant);
     const lastWatered = new Date(plant.lastWatered).toDateString();
     if (body.image) {
@@ -281,18 +338,20 @@ const actions: Record<string, (body: any) => Promise<unknown>> = {
           { inlineData: image },
           { text: `Analyze the provided image and determine if it is a photo of a '${plant.name}'.
 1. If it is NOT a match: set isMatch to false and mismatchMessage to exactly: "This photo doesn't seem to be a ${plant.name}. Please upload a picture of the correct plant to get an accurate care tip."
-2. If it IS a match: set isMatch to true. Look at its health (leaf colour, wilting, spots, soil). It was last watered on ${lastWatered}. Give 2-3 personalized, actionable tips.` },
+2. If it IS a match: set isMatch to true. Look at its health (leaf colour, wilting, spots, soil). It was last watered on ${lastWatered}. Give 2-3 personalized, actionable tips for its life in Karachi right now.
+
+${ctx}` },
         ],
       }, aiCareTipWithImageSchema);
     }
     const result = await generateJson(
-      `Provide a personalized care guide for a '${plant.name}'. It was last watered on ${lastWatered} and should be watered every ${plant.wateringFrequency} days. Give 2-3 actionable tips.`,
+      `Provide a personalized care guide for a '${plant.name}'. It was last watered on ${lastWatered} and should be watered every ${plant.wateringFrequency} days. Give 2-3 actionable tips for its life in Karachi right now.\n\n${ctx}`,
       aiCareTipSchema,
     );
     return { isMatch: true, tips: result.tips ?? [] };
   },
 
-  async healthCheck(body) {
+  async healthCheck(body, ctx) {
     const plant = checkPlant(body.plant);
     const image = checkImage(body.image);
     return generateJson({
@@ -301,23 +360,26 @@ const actions: Record<string, (body: any) => Promise<unknown>> = {
         { text: `Act as a plant health expert.
 1. First decide if the image shows a '${plant.name}'.
 2. If NOT: set isMatch to false and mismatchMessage to exactly: "This photo doesn't seem to be a ${plant.name}. Please upload a picture of the correct plant for an accurate health check."
-3. If it does: set isMatch to true and assess health only from what is visible. For each visible issue give a boundingBox (normalized 0-1) when you can point to an area. Give specific, practical recommendations.` },
+3. If it does: set isMatch to true and assess health only from what is visible. For each visible issue give a boundingBox (normalized 0-1) when you can point to an area. Give specific, practical recommendations.
+When judging causes, consider Karachi-specific ones too: heat stress or sun scorch, salt build-up from hard or tanker water (brown leaf tips, white crust), dust on leaves, and waterlogging in the monsoon. Say what is likely, not certain.
+
+${ctx}` },
       ],
     }, aiHealthCheckSchema);
   },
 
-  async popular() {
+  async popular(_body, ctx) {
     const plants = await generateJson(
-      "List 8 popular and diverse indoor plants that also grow well in hot climates like Pakistan. For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature).",
+      `List 8 popular and diverse plants for Karachi homes (indoors, balconies and rooftops) that are easy to find in Karachi nurseries and cope with the local heat. For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature) for Karachi.\n\n${ctx}`,
       popularPlantsSchema,
     );
     return Array.isArray(plants) ? plants : [];
   },
 
-  async search(body) {
+  async search(body, ctx) {
     const term = cleanText(body.term, 60);
     const plants = await generateJson(
-      `Search for indoor plants related to the term "${term}". Return up to 6 matching plants (just one if the term names one specific plant, or an empty array if nothing matches). For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature).`,
+      `Search for home plants (indoor, balcony or rooftop) related to the term "${term}". Return up to 6 matching plants (just one if the term names one specific plant, or an empty array if nothing matches). For each plant, provide its name, a short one-sentence description, and basic care info (sunlight, watering, temperature) for Karachi.\n\n${ctx}`,
       popularPlantsSchema,
     );
     return Array.isArray(plants) ? plants : [];
@@ -372,7 +434,8 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return json({ data: await handler(body) });
+    const ctx = await buildKarachiContext(admin, body?.plant?.spot);
+    return json({ data: await handler(body, ctx) });
   } catch (err) {
     if (err instanceof UserError) return json({ error: err.message }, err.status);
     console.error(err);

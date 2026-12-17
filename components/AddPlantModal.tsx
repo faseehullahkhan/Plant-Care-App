@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { SpotPicker } from './SpotPicker';
 import { LeafIcon, XIcon, LoaderIcon, SparklesIcon, WaterDropIcon, SunIcon, ThermometerIcon } from './Icons';
-import { PlantCareProfile, PlantIdentification } from '../types';
+import { PlantCareProfile, PlantIdentification, PlantSpot } from '../types';
 
 interface AddPlantModalProps {
   onClose: () => void;
-  onAddPlant: (plantName: string, imageFile: File, lastWatered: string, profile?: PlantCareProfile & { condition?: string }) => Promise<void>;
+  onAddPlant: (plantName: string, imageFile: File, lastWatered: string, profile?: PlantCareProfile & { condition?: string }, spot?: PlantSpot) => Promise<void>;
   onIdentify: (imageFile: File) => Promise<PlantIdentification>;
   onSeePlans?: () => void;
   isLoading: boolean;
@@ -15,6 +16,7 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
   const [plantName, setPlantName] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [lastWateredDate, setLastWateredDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [spot, setSpot] = useState<PlantSpot | undefined>(undefined);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [identification, setIdentification] = useState<PlantIdentification | null>(null);
   const [isIdentifying, setIsIdentifying] = useState(false);
@@ -61,7 +63,7 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
     if (!name || !imageFile || !lastWateredDate) return;
     // Reuse the AI result only if the user kept the identified name (saves a second AI call).
     const profile = identification && identification.name.toLowerCase() === name.toLowerCase() ? identification : undefined;
-    onAddPlant(name, imageFile, lastWateredDate, profile);
+    onAddPlant(name, imageFile, lastWateredDate, profile, spot);
   };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,6 +215,13 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
                 disabled={busy}
                 required
               />
+            </div>
+
+            <div>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                4. Where does it live? <span className="font-normal text-gray-500 dark:text-gray-400">(helps with heat and rain advice)</span>
+              </p>
+              <SpotPicker value={spot} onChange={setSpot} disabled={busy} />
             </div>
 
             {error && (
