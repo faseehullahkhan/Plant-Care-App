@@ -143,3 +143,34 @@ export interface PlanStatus {
   scansUsedThisMonth: number;
   waitlistPlanId: string | null;
 }
+
+// ---------- Plant pages (Explore → tap a plant) ----------
+
+export interface PlantGuide {
+  isPlant: boolean;
+  scientificName?: string;
+  otherNames?: string[];
+  family?: string;
+  origin?: string;
+  overview?: string;
+  difficulty?: string;
+  petSafety?: string;
+  light?: string;
+  watering?: string;
+  seasons?: { summer?: string; monsoon?: string; winter?: string };
+  soilAndPot?: string;
+  waterQuality?: string;
+  commonProblems?: { problem: string; cause: string; fix: string }[];
+  propagation?: string;
+  tips?: string[];
+  funFacts?: string[];
+}
+
+export interface PlantPageData {
+  name: string;
+  notAPlant?: boolean;
+  guide?: PlantGuide | null;
+  guideError?: string | null;
+  guideUpdatedAt?: string | null;
+  wiki?: { title: string; extract: string; url: string; image: string | null } | null;
+}

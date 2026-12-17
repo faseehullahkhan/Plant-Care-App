@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ExplorePlant } from '../types';
 import { getPopularPlants, searchPlants, getPlantImage } from '../services/geminiService';
 import { LoaderIcon, SunIcon, ThermometerIcon, WaterDropIcon, SearchIcon, LeafIcon, XIcon } from './Icons';
-import { ExplorePlantDetailModal } from './ExplorePlantDetailModal';
+import { PlantPage } from './PlantPage';
 
 interface ExplorePlantCardProps {
   plant: ExplorePlant;
@@ -95,6 +95,21 @@ export const ExplorePlants: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedPlant, setSelectedPlant] = useState<ExplorePlant | null>(null);
+
+  // A plant page is its own "page": the phone's Back button returns to the list
+  const openPlant = (plant: ExplorePlant) => {
+    window.history.pushState({ peavePlant: plant.name }, '');
+    setSelectedPlant(plant);
+  };
+  const closePlant = () => {
+    if (window.history.state?.peavePlant) window.history.back();
+    else setSelectedPlant(null);
+  };
+  useEffect(() => {
+    const onPop = () => setSelectedPlant(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<ExplorePlant[] | null>(null);
 
@@ -226,13 +241,15 @@ export const ExplorePlants: React.FC = () => {
             <ExplorePlantCard 
               key={plant.name} 
               plant={plant} 
-              onClick={() => setSelectedPlant(plant)}
+              onClick={() => openPlant(plant)}
             />
           ))}
         </div>
       </div>
     );
   };
+
+  if (selectedPlant) return <PlantPage plant={selectedPlant} onBack={closePlant} />;
 
   return (
     <div className="animate-fade-in-up">
@@ -274,12 +291,6 @@ export const ExplorePlants: React.FC = () => {
 
       {renderContent()}
 
-      {selectedPlant && (
-        <ExplorePlantDetailModal
-          plant={selectedPlant}
-          onClose={() => setSelectedPlant(null)}
-        />
-      )}
     </div>
   );
 };

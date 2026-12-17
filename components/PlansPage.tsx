@@ -79,7 +79,8 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
           You're on the <span className="text-green-700 dark:text-green-400">{current.name}</span> plan
         </p>
         <UsageBar label="Plants" used={plantCount} limit={current.plantLimit} />
-        <UsageBar label="AI scans this month" used={scansUsedThisMonth} limit={current.monthlyScans} />
+        {/* Never show more scans than the limit (refused requests are not counted) */}
+        <UsageBar label="AI scans this month" used={Math.min(scansUsedThisMonth, current.monthlyScans)} limit={current.monthlyScans} />
       </section>
 
       {/* Plan cards */}
