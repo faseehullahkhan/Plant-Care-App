@@ -146,7 +146,8 @@ begin
     raise exception 'Enter the number and the account name first.' using errcode = 'P0001';
   end if;
   update public.payment_settings
-  set enabled = p_enabled, account_kind = p_kind, account_number = trim(p_number), account_title = trim(p_title), updated_at = now();
+  set enabled = p_enabled, account_kind = p_kind, account_number = trim(p_number), account_title = trim(p_title), updated_at = now()
+  where id;  -- Supabase refuses updates without a "where"
 end;
 $$;
 
