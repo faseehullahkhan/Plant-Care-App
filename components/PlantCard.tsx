@@ -134,7 +134,7 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
         >
             <div className="relative">
                 {plant.imageUrl ? (
-                  <img src={plant.imageUrl} alt={plant.name} className="w-full h-48 object-cover" />
+                  <img src={plant.imageUrl} alt={plant.name} loading="lazy" decoding="async" className="w-full h-48 object-cover" />
                 ) : (
                   <div className="w-full h-48 flex items-end justify-center bg-gradient-to-br from-green-50 to-gray-100 dark:from-slate-700 dark:to-slate-800">
                     <PlantIllustration id={plant.id} name={`${plant.name} ${plant.scientificName ?? ''}`} thirst={daysUntilWatering <= 0 ? 0.7 : 0} className="h-44" />

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SpotPicker } from './SpotPicker';
+import { shrinkPhoto } from '../utils/photo';
 import { LeafIcon, XIcon, LoaderIcon, SparklesIcon, WaterDropIcon, SunIcon, ThermometerIcon } from './Icons';
 import { PlantCareProfile, PlantIdentification, PlantSpot } from '../types';
 
@@ -66,29 +67,33 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
     onAddPlant(name, imageFile, lastWateredDate, profile, spot);
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setImageFile(file);
-      setIdentification(null);
-      setIdentifyError(null);
+    e.target.value = ''; // the same photo can be chosen again
+    if (!file) return;
+    setIdentification(null);
+    setIdentifyError(null);
+    try {
+      setImageFile(await shrinkPhoto(file)); // small photo: fast upload, no hidden location
+    } catch (err) {
+      setIdentifyError(err instanceof Error ? err.message : 'This photo could not be opened.');
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col transform transition-all animate-fade-in-up">
-        <div className="flex justify-between items-center p-4 sm:p-5 border-b border-gray-200 dark:border-slate-700">
+    <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 sm:p-4 animate-fade-in">
+      <div className="bg-white dark:bg-slate-800 rounded-t-[28px] sm:rounded-[28px] shadow-2xl w-full max-w-md max-h-[94dvh] flex flex-col transform transition-all animate-fade-in-up">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-gray-200 dark:border-slate-700">
           <div className="flex items-center gap-3">
             <LeafIcon className="w-6 h-6 text-green-600" />
-            <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-100">Add a New Plant</h2>
+            <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-100">Add a plant</h2>
           </div>
           <button onClick={onClose} className="p-1 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-slate-700">
             <XIcon className="w-6 h-6" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
-          <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+          <div className="p-5 sm:p-6 space-y-6 overflow-y-auto">
             {/* Step 1: photo */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -202,7 +207,7 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
                 type="text"
                 value={plantName}
                 onChange={(e) => setPlantName(e.target.value)}
-                placeholder="e.g., Money Plant (or use Identify with AI)"
+                placeholder="For example, Money Plant"
                 className="w-full mt-1 px-4 py-2 border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
                 disabled={busy}
                 required
@@ -226,9 +231,8 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
             </div>
 
             <div>
-              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                4. Where does it live? <span className="font-normal text-gray-500 dark:text-gray-400">(helps with heat and rain advice)</span>
-              </p>
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-300">4. Where does it live?</p>
+              <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">Peave uses this for heat and rain advice.</p>
               <SpotPicker value={spot} onChange={setSpot} disabled={busy} />
             </div>
 
@@ -242,21 +246,21 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
             )}
           </div>
 
-          <div className="px-4 sm:px-6 py-4 bg-gray-50 dark:bg-slate-800/50 border-t border-gray-200 dark:border-slate-700 flex justify-end gap-3">
+          <div className="px-4 sm:px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:rounded-b-[28px] bg-gray-50 dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-600"
+              className="h-12 px-6 bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-600"
               disabled={busy}
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-green-400 dark:disabled:bg-green-800 flex items-center justify-center min-w-[100px]"
+              className="h-12 px-6 flex-1 sm:flex-none font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center justify-center min-w-[120px]"
               disabled={!plantName.trim() || !imageFile || !lastWateredDate || busy}
             >
-              {isLoading ? <LoaderIcon className="w-5 h-5 animate-spin" /> : 'Add Plant'}
+              {isLoading ? <LoaderIcon className="w-5 h-5 animate-spin" /> : 'Add plant'}
             </button>
           </div>
         </form>

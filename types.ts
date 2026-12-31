@@ -85,6 +85,7 @@ export interface Nursery {
 
 export interface ExplorePlant {
   name: string;
+  wiki?: string; // Wikipedia page for the photo, if it isn't the same as the name
   description: string;
   sunlight: string;
   watering: string;

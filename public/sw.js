@@ -4,41 +4,53 @@
 // - Opens Peave when a notification is tapped
 // - Keeps the last loaded page so Peave still opens when the internet is down
 
-const CACHE = 'peave-shell-v4';
+const CACHE = 'peave-shell-v5';
 const PHOTOS = 'peave-photos-v1'; // the user's saved plant photos, managed by services/photoCache.ts
-const FONTS = 'peave-fonts-v1';
 const SCOPE = self.registration.scope; // e.g. https://faseehullahkhan.github.io/Plant-Care-App/
 
-// Save the main page and its app files straight away, so Peave opens offline even after the very first visit
+// Every build comes with a list of its files (precache.json, made in vite.config.ts)
+const LIST = SCOPE + 'precache.json';
+
+/**
+ * Save the newest version of the app: files first, the page last, so a half-finished download
+ * can never break the saved app. Returns true if the page changed.
+ */
+const saveLatest = async () => {
+  const [page, list] = await Promise.all([fetch(SCOPE, { cache: 'no-cache' }), fetch(LIST, { cache: 'no-cache' })]);
+  if (!page.ok || !list.ok) return false;
+  const cache = await caches.open(CACHE);
+  const [html, before, oldList] = await Promise.all([
+    page.clone().text(),
+    cache.match(SCOPE).then((r) => r && r.text()),
+    cache.match(LIST).then((r) => (r ? r.json() : [])),
+  ]);
+  const files = (await list.clone().json()).map((f) => SCOPE + f);
+  const have = new Set((await cache.keys()).map((r) => r.url));
+  await cache.addAll(files.filter((f) => !have.has(f)));
+  await cache.put(LIST, list);
+  await cache.put(SCOPE, page);
+  // Keep this version and the one before it (it may still be open), remove older files
+  const keep = new Set([SCOPE, LIST, ...files, ...oldList.map((f) => SCOPE + f)]);
+  await Promise.all([...have].filter((u) => !keep.has(u)).map((u) => cache.delete(u)));
+  return Boolean(before) && before !== html;
+};
+
 self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    try {
-      const cache = await caches.open(CACHE);
-      const page = await fetch(new Request(SCOPE, { cache: 'reload' }));
-      if (page.ok) {
-        const html = await page.clone().text();
-        const files = [...html.matchAll(/(?:src|href)="([^"]*\/assets\/[^"]+)"/g)].map((m) => new URL(m[1], SCOPE).href);
-        await cache.addAll([...new Set(files)]);
-        await cache.put(SCOPE, page);
-      }
-    } catch {
-      /* offline during install: it will be saved on the next visit */
-    }
-    await self.skipWaiting();
-  })());
+  event.waitUntil(saveLatest().catch(() => undefined).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('peave-') && ![CACHE, PHOTOS, FONTS].includes(k)).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith('peave-') && ![CACHE, PHOTOS].includes(k)).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
 
-// Page loads: try the internet first, fall back to the last saved copy when offline.
+// Page loads: open the saved app at once, then look for a new version in the background.
 // App files in /assets/ have a unique name per version, so they're saved once and reused.
 // Everything else (Supabase, AI, photos) goes straight to the network as before.
+const APP_PATHS = [new URL(SCOPE).pathname, new URL('index.html', SCOPE).pathname];
 const isAppAsset = (url) => url.origin === self.location.origin && url.href.startsWith(SCOPE + 'assets/');
 
 self.addEventListener('fetch', (event) => {
@@ -47,20 +59,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   if (req.mode === 'navigate') {
+    if (!APP_PATHS.includes(url.pathname)) return; // the privacy pages are normal web pages
     event.respondWith((async () => {
-      try {
-        const res = await fetch(req);
-        // Only the app itself: the privacy pages must not replace the saved app
-        if (res.ok && [new URL(SCOPE).pathname, new URL('index.html', SCOPE).pathname].includes(url.pathname)) {
-          const cache = await caches.open(CACHE);
-          cache.put(SCOPE, res.clone());
-        }
-        return res;
-      } catch (err) {
-        const cached = await caches.match(SCOPE);
-        if (cached) return cached;
-        throw err;
-      }
+      const saved = await caches.match(SCOPE);
+      if (!saved) return fetch(req);
+      event.waitUntil(saveLatest().then(async (changed) => {
+        if (!changed) return;
+        const windows = await self.clients.matchAll({ type: 'window' });
+        windows.forEach((client) => client.postMessage({ type: 'peave-updated' }));
+      }).catch(() => undefined)); // offline: the saved app is fine
+      return saved;
     })());
     return;
   }
@@ -75,23 +83,6 @@ self.addEventListener('fetch', (event) => {
         cache.put(req, res.clone());
       }
       return res;
-    })());
-    return;
-  }
-
-  // Google Fonts: use the saved copy, and refresh the font list in the background
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    event.respondWith((async () => {
-      const cache = await caches.open(FONTS);
-      const cached = await cache.match(req);
-      if (cached && url.hostname === 'fonts.gstatic.com') return cached;
-      const fresh = fetch(req).then(async (res) => {
-        if (res.ok || res.type === 'opaque') await cache.put(req, res.clone());
-        return res;
-      });
-      if (!cached) return fresh;
-      event.waitUntil(fresh.catch(() => undefined));
-      return cached;
     })());
   }
 });

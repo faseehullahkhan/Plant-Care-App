@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Privacy policy | Peave</title>
     <meta name="description" content="What Peave saves about you, who it is shared with, and how to delete it." />
@@ -47,14 +48,14 @@
         <tr><th>Your plants</th><td>Names, photos, notes, where each plant lives (for example "rooftop"), watering and repotting dates, and growth records.</td></tr>
         <tr><th>Your plan</th><td>Which plan you use, how many AI scans you made each day, and your place on a paid-plan waitlist if you join one.</td></tr>
         <tr><th>Reminders</th><td>If you turn on notifications: your device's notification address, browser type, time zone and chosen reminder hour.</td></tr>
-        <tr><th>On your device</th><td>A copy of your plants and photos so Peave works offline, your login, and settings such as dark mode. Logging out removes your saved plants, photos and login from the device.</td></tr>
+        <tr><th>On your device</th><td>A copy of your plants and photos so Peave works offline, your login, and settings such as dark mode and music. Logging out removes your saved plants, photos and login from the device.</td></tr>
       </table>
 
       <h2>Your location</h2>
       <p>Peave asks for your location only when you tap "Use my location" in Nurseries. It is sent to the OpenStreetMap search service (Overpass API) to find places near you. We don't save it.</p>
 
       <h2>Photos and Google's AI</h2>
-      <p>When you identify a plant, ask for care tips or run a health check, Peave sends Google's Gemini service the photo (if there is one), the plant's name, its watering details and where it lives. We don't send your name or email address.</p>
+      <p>When you identify a plant, ask for care tips or run a health check, Peave sends Google's Gemini service the photo (if there is one), the plant's name, its watering details and where it lives. We don't send your name or email address. Peave makes photos smaller first, which also removes hidden details such as where the photo was taken.</p>
       <p>Peave uses the free version of this service. Under <a href="https://ai.google.dev/gemini-api/terms">Google's terms</a>, Google may use what it receives to improve its products, and human reviewers may see it. Please send only photos of plants. AI answers can be wrong, so treat them as advice and not as a certain diagnosis.</p>
 
       <h2>Who else handles data</h2>
@@ -62,7 +63,7 @@
         <tr><th>Supabase</th><td>Stores accounts, plants and photos, and sends account emails. Peave's data is kept in its Mumbai, India region.</td></tr>
         <tr><th>Google Gemini</th><td>AI answers, as described above.</td></tr>
         <tr><th>Notification services</th><td>Google, Apple, Mozilla or Microsoft deliver reminders to your device, depending on your browser.</td></tr>
-        <tr><th>GitHub Pages, Google Fonts, Wikipedia, OpenStreetMap</th><td>Your device loads the app, fonts, plant pictures and maps data from them, so they see your IP address like any website you visit.</td></tr>
+        <tr><th>GitHub Pages, Wikipedia, OpenStreetMap</th><td>Your device loads the app, plant pictures and map data from them, so they see your IP address like any website you visit.</td></tr>
       </table>
       <p>Some of these companies work outside Pakistan, so your data may be handled in other countries.</p>
       <p>When you open a plant in Explore, its page is saved for everyone. It holds facts about the plant and is not linked to you.</p>

@@ -2,6 +2,7 @@
 // The Gemini key stays on the server; the browser only sends the user's login token.
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { readJson, writeJson } from './offlineStore';
 import type { Plant, ExplorePlant, AiCareTip, AiHealthReport, PlantCareProfile, PlantIdentification } from '../types';
 
 type ImageData = { data: string; mimeType: string };
@@ -40,18 +41,6 @@ export const getAiCareTip = (plant: Plant, image?: ImageData) =>
 export const getAiHealthCheck = (plant: Plant, image: ImageData) =>
   callAi<AiHealthReport>('healthCheck', { plant: plantSummary(plant), image });
 
-export const getPopularPlants = async (): Promise<ExplorePlant[]> => {
-  // Remember the list for this session so Explore doesn't spend AI quota on every visit
-  const cached = sessionStorage.getItem('peave_popular_plants');
-  if (cached) {
-    try { return JSON.parse(cached); } catch { /* ignore broken cache */ }
-  }
-  const list = await callAi<Omit<ExplorePlant, 'imageUrl'>[]>('popular');
-  const plants = list.map(p => ({ ...p, imageUrl: '' }));
-  sessionStorage.setItem('peave_popular_plants', JSON.stringify(plants));
-  return plants;
-};
-
 export const searchPlants = async (searchTerm: string): Promise<ExplorePlant[]> => {
   const list = await callAi<Omit<ExplorePlant, 'imageUrl'>[]>('search', { term: searchTerm });
   return list.map(p => ({ ...p, imageUrl: '' }));
@@ -61,7 +50,8 @@ export const searchPlants = async (searchTerm: string): Promise<ExplorePlant[]> 
  * Free plant photo from Wikipedia (no API key, no cost).
  * Returns '' if no photo is found; the UI then shows a placeholder.
  */
-const imageCache = new Map<string, string>();
+const IMAGE_KEY = 'peave_plant_images';
+const imageCache = new Map<string, string>(Object.entries(readJson<Record<string, string>>(IMAGE_KEY) ?? {}));
 
 export const getPlantImage = async (plantName: string): Promise<string> => {
   const key = plantName.trim().toLowerCase();
@@ -73,6 +63,7 @@ export const getPlantImage = async (plantName: string): Promise<string> => {
     const data = await res.json();
     const url: string = data?.thumbnail?.source || data?.originalimage?.source || '';
     imageCache.set(key, url);
+    if (url) writeJson(IMAGE_KEY, Object.fromEntries([...imageCache].filter(([, u]) => u).slice(-60)));
     return url;
   } catch (error) {
     console.warn(`No Wikipedia photo for ${plantName}:`, error);

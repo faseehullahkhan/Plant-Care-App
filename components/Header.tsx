@@ -5,14 +5,18 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { CompassIcon, HomeIcon, LogoutIcon, MoonIcon, SettingsIcon, StoreIcon, ThemeSunIcon } from './Icons';
 import { User } from '../types';
-import { APP_NAME } from '../config';
+import { APP_NAME, APP_TAGLINE } from '../config';
 import { LogoMark } from './Logo';
+import { MusicButton } from './MusicButton';
+import { WeatherArt } from './WeatherArt';
+import { weatherAdvice, type DayWeather } from '../supabase/functions/push-reminders/weatherRules';
 
 type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 
 interface HeaderProps {
   onNavigate: (page: Page) => void;
   currentPage: Page;
+  today: DayWeather | null;
 }
 
 const NavLink: React.FC<{
@@ -96,7 +100,7 @@ const UserMenu: React.FC<{ user: User, onLogout: () => void, onNavigate: (page: 
     );
 };
 
-export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
+export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage, today }) => {
   const { theme, toggleTheme } = useTheme();
   const { currentUser, logout } = useAuth();
 
@@ -104,14 +108,19 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
     <>
       {/* Floating pill-shaped menu bar */}
       <header className="sticky top-3 z-20 px-3 sm:px-6 lg:px-8 pt-3">
-        <div className="max-w-6xl mx-auto rounded-full bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg border border-gray-200/80 dark:border-slate-700 shadow-md px-3 sm:px-4">
-          <div className="flex items-center justify-between h-14">
+        <div className="max-w-6xl mx-auto rounded-full bg-white/95 dark:bg-slate-800/95 sm:bg-white/80 sm:dark:bg-slate-800/80 sm:backdrop-blur-lg border border-gray-200/80 dark:border-slate-700 shadow-md px-3 sm:px-4">
+          <div className="flex items-center justify-between h-16 sm:h-14">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
                   <LogoMark className="w-9 h-9" />
-                  <h1 className="hidden sm:block text-xl font-extrabold text-gray-900 dark:text-gray-100">
-                  {APP_NAME}
-                  </h1>
+                  <div>
+                    <h1 className="text-lg sm:text-xl leading-none font-extrabold text-gray-900 dark:text-gray-100">{APP_NAME}</h1>
+                    <p className="sm:hidden mt-1 flex items-center gap-1 text-xs leading-none text-gray-600 dark:text-gray-400">
+                      {today
+                        ? <><WeatherArt kind={weatherAdvice(today).kind} className="w-4 h-4 -my-1" /> {Math.round(today.maxC)}°C in Karachi</>
+                        : APP_TAGLINE}
+                    </p>
+                  </div>
               </div>
               {currentUser && (
                   <div className="hidden sm:flex items-center gap-1 ml-4">
@@ -137,10 +146,11 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage }) => {
                   </div>
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1 sm:gap-2">
+              {currentUser && <MusicButton />}
               <button
                   onClick={toggleTheme}
-                  className="p-2 rounded-full text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors duration-300"
+                  className="p-2 mr-1 rounded-full text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors duration-300"
                   aria-label="Toggle theme"
               >
                   {theme === 'light' ? <MoonIcon className="w-6 h-6" /> : <ThemeSunIcon className="w-6 h-6" />}

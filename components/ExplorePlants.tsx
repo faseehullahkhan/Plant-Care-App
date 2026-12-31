@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ExplorePlant } from '../types';
-import { getPopularPlants, searchPlants, getPlantImage } from '../services/geminiService';
-import { LoaderIcon, SunIcon, ThermometerIcon, WaterDropIcon, SearchIcon, LeafIcon, XIcon } from './Icons';
+import { searchPlants, getPlantImage } from '../services/geminiService';
+import { POPULAR_PLANTS } from '../services/popularPlants';
+import { PlantIllustration } from './PlantIllustration';
+import { LoaderIcon, SunIcon, ThermometerIcon, WaterDropIcon, SearchIcon, XIcon } from './Icons';
 import { PlantPage } from './PlantPage';
 
 interface ExplorePlantCardProps {
@@ -12,20 +14,20 @@ interface ExplorePlantCardProps {
 const ExplorePlantCard: React.FC<ExplorePlantCardProps> = ({ plant, onClick }) => (
   <button 
     onClick={onClick}
-    className="bg-white dark:bg-slate-800 rounded-xl shadow-lg overflow-hidden flex flex-col text-left w-full transition-all transform duration-300 hover:-translate-y-2 hover:shadow-2xl dark:shadow-black/20 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 border border-gray-200 dark:border-slate-700"
+    className="bg-white dark:bg-slate-800 rounded-xl shadow-lg overflow-hidden flex flex-col text-left w-full transition-shadow duration-300 hover:shadow-2xl dark:shadow-black/20 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 border border-gray-200 dark:border-slate-700"
   >
     <div className="relative h-48 bg-gray-100 dark:bg-slate-700">
       {plant.imageUrl ? (
-        <img src={plant.imageUrl} alt={plant.name} className="w-full h-full object-cover animate-fade-in" />
+        <img src={plant.imageUrl} alt={plant.name} loading="lazy" decoding="async" className="w-full h-full object-cover animate-fade-in" />
       ) : (
-        <div className="flex items-center justify-center w-full h-full">
-            <LeafIcon className="w-12 h-12 text-gray-300 dark:text-slate-500" />
+        <div className="flex items-end justify-center w-full h-full bg-gradient-to-br from-green-50 to-gray-100 dark:from-slate-700 dark:to-slate-800">
+          <PlantIllustration id={plant.name} name={plant.name} className="h-44" />
         </div>
       )}
     </div>
     <div className="p-5">
       <h3 className="text-xl font-bold capitalize truncate text-gray-900 dark:text-white">{plant.name}</h3>
-      <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm h-10">{plant.description}</p>
+      <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">{plant.description}</p>
     </div>
     <div className="p-5 flex flex-col flex-grow space-y-3 text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-slate-800/50 border-t border-gray-200 dark:border-slate-700">
       <div className="flex items-start gap-3">
@@ -75,23 +77,8 @@ const ExplorePlantCardSkeleton: React.FC = () => (
   </div>
 );
 
-const useDebounce = (value: string, delay: number): string => {
-  const [debouncedValue, setDebouncedValue] = useState(value);
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [value, delay]);
-  return debouncedValue;
-};
-
-
 export const ExplorePlants: React.FC = () => {
-  const [popularPlants, setPopularPlants] = useState<ExplorePlant[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [popularPlants, setPopularPlants] = useState<ExplorePlant[]>(POPULAR_PLANTS);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedPlant, setSelectedPlant] = useState<ExplorePlant | null>(null);
@@ -113,85 +100,57 @@ export const ExplorePlants: React.FC = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<ExplorePlant[] | null>(null);
 
-  const debouncedSearchTerm = useDebounce(searchTerm, 500);
+  const latestSearch = useRef(0); // ignore answers to an older search
 
+  // Photos come from Wikipedia a moment after the cards
   useEffect(() => {
-    const fetchPopularPlants = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const plants = await getPopularPlants(); // Fetches text data only
-        setPopularPlants(plants);
-        setIsLoading(false); // Render placeholders
-
-        // Fetch images in the background
-        plants.forEach(plant => {
-          getPlantImage(plant.name)
-            .then(imageUrl => {
-              if (imageUrl) {
-                setPopularPlants(prev => prev.map(p => p.name === plant.name ? { ...p, imageUrl } : p));
-              }
-            })
-            .catch(err => console.error(`Failed to fetch image for ${plant.name}:`, err));
-        });
-      } catch (err) {
-        setError('Could not fetch plant ideas. Please try again later.');
-        console.error(err);
-        setIsLoading(false);
-      }
-    };
-    fetchPopularPlants();
+    POPULAR_PLANTS.forEach(plant => {
+      getPlantImage(plant.wiki ?? plant.name).then(imageUrl => {
+        if (imageUrl) setPopularPlants(prev => prev.map(p => (p.name === plant.name ? { ...p, imageUrl } : p)));
+      });
+    });
   }, []);
 
-  useEffect(() => {
-    const handleSearch = async () => {
-      if (!debouncedSearchTerm.trim()) {
-        setSearchResults(null);
-        setError(null);
-        return;
-      }
+  const term = searchTerm.trim().toLowerCase();
+  // While typing: popular plants that match, at once. "Search" asks the AI for any other plant.
+  const matches = term ? popularPlants.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(term)) : popularPlants;
 
-      setIsSearching(true);
-      setError(null);
-      try {
-        const results = await searchPlants(debouncedSearchTerm.trim()); // Fetches text data only
-        setSearchResults(results);
-        setIsSearching(false); // Render placeholders
+  const changeSearch = (value: string) => {
+    latestSearch.current++;
+    setSearchTerm(value);
+    setSearchResults(null);
+    setIsSearching(false);
+    setError(null);
+  };
 
-        // Fetch images for search results in the background
-        results.forEach(plant => {
-          getPlantImage(plant.name)
-            .then(imageUrl => {
-              if (imageUrl) {
-                setSearchResults(prev => prev?.map(p => p.name === plant.name ? { ...p, imageUrl } : p) ?? null);
-              }
-            })
-            .catch(err => console.error(`Failed to fetch search image for ${plant.name}:`, err));
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!term) return;
+    (document.activeElement as HTMLElement | null)?.blur(); // close the phone keyboard
+    const search = ++latestSearch.current;
+    setIsSearching(true);
+    setError(null);
+    try {
+      const results = await searchPlants(searchTerm.trim());
+      if (search !== latestSearch.current) return;
+      setSearchResults(results);
+      results.forEach(plant => {
+        getPlantImage(plant.name).then(imageUrl => {
+          if (imageUrl) setSearchResults(prev => prev?.map(p => (p.name === plant.name ? { ...p, imageUrl } : p)) ?? null);
         });
-      } catch (err) {
-        setError('An error occurred during the search. Please try again.');
-        setSearchResults(null);
-        setIsSearching(false);
-      }
-    };
-
-    handleSearch();
-  }, [debouncedSearchTerm]);
-
+      });
+    } catch (err) {
+      if (search === latestSearch.current) setError(err instanceof Error ? err.message : 'The search did not work. Please try again.');
+    } finally {
+      if (search === latestSearch.current) setIsSearching(false);
+    }
+  };
 
   const renderContent = () => {
-    if (isLoading) {
-      return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[...Array(6)].map((_, i) => <ExplorePlantCardSkeleton key={i} />)}
-        </div>
-      );
-    }
-
     if (error) {
        return (
         <div className="text-center py-20 px-6 bg-red-50 dark:bg-red-900/20 rounded-xl">
-            <h3 className="text-xl font-semibold text-red-700 dark:text-red-300">Oops! Something went wrong.</h3>
+            <h3 className="text-xl font-semibold text-red-700 dark:text-red-300">The search did not work</h3>
             <p className="text-red-600 dark:text-red-400 mt-2">{error}</p>
         </div>
       );
@@ -210,7 +169,7 @@ export const ExplorePlants: React.FC = () => {
       );
     }
     
-    const displayedPlants = searchResults !== null ? searchResults : popularPlants;
+    const displayedPlants = searchResults ?? matches;
     const isShowingSearchResults = searchResults !== null;
 
     if (isShowingSearchResults && displayedPlants.length === 0) {
@@ -221,7 +180,7 @@ export const ExplorePlants: React.FC = () => {
               We couldn't find any plants matching your search. Try a different name or check for typos.
             </p>
              <button
-              onClick={() => setSearchTerm('')}
+              onClick={() => changeSearch('')}
               className="mt-6 inline-flex items-center gap-2 px-6 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors"
             >
               Clear Search & View Popular Plants
@@ -230,13 +189,21 @@ export const ExplorePlants: React.FC = () => {
         );
     }
 
+    if (displayedPlants.length === 0) {
+      return (
+        <p className="text-center py-6 text-gray-600 dark:text-gray-400">
+          Tap <span className="font-semibold">Search</span> to look for "{searchTerm.trim()}".
+        </p>
+      );
+    }
+
     // Default view & Search Results
     return (
        <div className="animate-fade-in">
         <h3 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-6">
-            {isShowingSearchResults ? 'Search Results' : 'Popular Plants'}
+            {isShowingSearchResults ? 'Search results' : 'Popular in Karachi'}
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger-in">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {displayedPlants.map((plant) => (
             <ExplorePlantCard 
               key={plant.name} 
@@ -252,29 +219,29 @@ export const ExplorePlants: React.FC = () => {
   if (selectedPlant) return <PlantPage plant={selectedPlant} onBack={closePlant} />;
 
   return (
-    <div className="animate-fade-in-up">
-      <div className="text-center mb-10">
-        <h2 className="text-3xl sm:text-4xl font-bold text-gray-800 dark:text-gray-100 tracking-tight">Discover New Plants</h2>
-        <p className="mt-4 text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
-          Looking for a new leafy friend? Search for any plant below, or browse our popular picks.
-        </p>
+    <div>
+      <div className="mb-6">
+        <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-gray-100 tracking-tight">Explore plants</h2>
+        <p className="mt-2 text-gray-600 dark:text-gray-400">Care tips for Karachi homes. Search for any plant you like.</p>
       </div>
 
-      <div className="mb-8 max-w-lg mx-auto">
-        <div className="relative">
+      <form onSubmit={handleSearch} role="search" className="mb-8 max-w-xl flex gap-2">
+        <div className="relative flex-1 min-w-0">
           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
             <SearchIcon className="h-5 w-5 text-gray-400" />
           </div>
           <input
-            type="text"
-            placeholder="Search for any plant in the world..."
+            type="search"
+            enterKeyHint="search"
+            aria-label="Search for a plant"
+            placeholder="Search for a plant"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="block w-full pl-10 pr-10 py-3 border border-gray-300 dark:border-slate-600 rounded-lg leading-5 bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-200 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 sm:text-sm shadow-sm transition-colors"
+            onChange={(e) => changeSearch(e.target.value)}
+            className="block w-full h-12 pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden border border-gray-300 dark:border-slate-600 rounded-lg leading-5 bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-200 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 sm:text-sm shadow-sm transition-colors"
           />
           {searchTerm && !isSearching && (
             <button
-              onClick={() => setSearchTerm('')}
+              onClick={() => changeSearch('')}
               className="absolute inset-y-0 right-0 pr-3 flex items-center"
               aria-label="Clear search"
             >
@@ -287,7 +254,8 @@ export const ExplorePlants: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
+        <button type="submit" disabled={!term || isSearching} className="shrink-0 h-12 px-5 rounded-lg bg-green-600 text-white font-bold hover:bg-green-700 disabled:opacity-50">Search</button>
+      </form>
 
       {renderContent()}
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { hideSplash } from '../utils/splash';
 
 interface State { error: Error | null }
 
@@ -14,6 +15,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    hideSplash();
     console.error('Peave crashed:', error, info.componentStack);
   }
 

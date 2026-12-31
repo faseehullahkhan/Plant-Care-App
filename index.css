@@ -8,7 +8,7 @@
   /* ---- Living plants (components/PlantIllustration.tsx) ---- */
   .pp-part { transition: transform 1.1s cubic-bezier(.34, 1.7, .5, 1); }
   .pp-leaves { transition: filter .9s ease; }
-  .pp-sway { animation: pp-sway 5s ease-in-out infinite alternate; }
+  .pp-sway { animation: pp-sway 4s ease-in-out 4 alternate; } /* a short breeze, then still: saves battery */
   .pp-bounce { animation: pp-bounce .7s ease .5s; transform-origin: 60px 130px; }
   .pp-drop { opacity: 0; animation: pp-drop .75s ease-in both; }
 
@@ -45,4 +45,11 @@
   .pp-sway, .pp-bounce, .pp-drop, .page-in, .tab-pop, .scan-line { animation: none; }
   .pp-part, .pp-leaves, .water-level { transition: none; }
   .toast-in { animation: none; transform: translate(-50%, 0); }
+}
+
+/* Phones: skip effects that make scrolling slow (blurred glass, moving haze, dotted paper) */
+@media (max-width: 640px) {
+  .backdrop-blur, .backdrop-blur-sm, .backdrop-blur-lg { backdrop-filter: none !important; }
+  .clouds, .sun-orb { animation: none !important; }
+  body::before { display: none; }
 }

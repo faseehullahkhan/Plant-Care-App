@@ -3,6 +3,7 @@ import { UpdateProfileForm } from './UpdateProfileForm';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { UpdateAvatarForm } from './UpdateAvatarForm';
 import { DeleteAccountForm } from './DeleteAccountForm';
+import { MusicSettings } from '../MusicButton';
 import { NotificationSettings } from '../NotificationSettings';
 
 export const SettingsPage: React.FC = () => {
@@ -21,6 +22,7 @@ export const SettingsPage: React.FC = () => {
         </div>
         <div className="lg:col-span-2 space-y-12">
           <NotificationSettings />
+          <MusicSettings />
           <UpdateProfileForm />
           <ChangePasswordForm />
           <DeleteAccountForm />

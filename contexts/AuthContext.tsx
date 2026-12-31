@@ -6,6 +6,7 @@ import { disablePush } from '../utils/push';
 import { uploadPhoto, getPhotoUrl } from '../services/plantsRepo';
 import { clearOfflineData, flushPending, pendingCount, readJson, writeJson } from '../services/offlineStore';
 import { APP_URL } from '../config';
+import { shrinkPhoto } from '../utils/photo';
 
 // Real accounts with Supabase Auth: passwords are hashed on Supabase's servers and never stored in the browser.
 
@@ -221,7 +222,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const { data: profile } = await supabase.from('profiles').select('avatar_path').eq('id', currentUser.id).maybeSingle();
     const oldPath = profile?.avatar_path as string | null | undefined;
 
-    const newPath = avatarDataUrl ? await uploadPhoto(await dataUrlToBlob(avatarDataUrl), 'avatar') : null;
+    const newPath = avatarDataUrl ? await uploadPhoto(await shrinkPhoto(await dataUrlToBlob(avatarDataUrl), 512), 'avatar') : null;
     const { error } = await supabase.from('profiles').update({ avatar_path: newPath }).eq('id', currentUser.id);
     if (error) throw new Error('Could not save your photo. Please try again.');
     if (oldPath) await supabase.storage.from(PHOTO_BUCKET).remove([oldPath]);

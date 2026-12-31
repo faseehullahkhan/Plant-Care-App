@@ -1,19 +1,12 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Plant, AiHealthReport, GrowthEntry, PlantCareProfile, PlantSpot, Reminder } from './types';
 import { getPlantCareInfo, getAiHealthCheck, identifyPlant } from './services/geminiService';
 import { PlantCard } from './components/PlantCard';
-import { AddPlantModal } from './components/AddPlantModal';
-import { AIHealthCheckModal } from './components/AIHealthCheckModal';
-import { PlantDetailModal } from './components/PlantDetailModal';
 import { Header } from './components/Header';
 import { PlusIcon, SortIcon } from './components/Icons';
 import { DaylightHero } from './components/DaylightHero';
-import { ExplorePlants } from './components/ExplorePlants';
 import { useAuth } from './contexts/AuthContext';
-import { AuthPage } from './components/auth/AuthPage';
-import { SettingsPage } from './components/settings/SettingsPage';
 import { playClick, playDelete, playSuccess } from './utils/soundManager';
-import { Nurseries } from './components/Nurseries';
 import { RemindersPanel } from './components/RemindersPanel';
 import { InstallBanner } from './components/InstallBanner';
 import { WeatherCard } from './components/WeatherCard';
@@ -26,12 +19,46 @@ import * as offline from './services/offlineStore';
 import { useOnline } from './utils/useOnline';
 import { OfflineBar } from './components/OfflineBar';
 import { TabBar } from './components/TabBar';
-import { UndoToast } from './components/UndoToast';
-import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
+import { Toast } from './components/Toast';
+import { MusicIcon, SparklesIcon, UndoIcon, WaterDropIcon } from './components/Icons';
+import { newVersionSaved } from './utils/update';
+import { musicIsOn, setMusicOn, startMusic } from './utils/ambientMusic';
+import { shrinkPhoto } from './utils/photo';
+import { hideSplash } from './utils/splash';
 import { LoaderIcon } from './components/Icons';
-import { PlansPage } from './components/PlansPage';
 import { healthChecksLeft, loadPlanStatus, loadSavedPlanStatus } from './services/planService';
 import { PlanStatus } from './types';
+
+// Everything except the garden is loaded separately, so the first screen opens fast.
+// The rest is fetched quietly right after, so later taps are instant too.
+const pages = {
+  addPlant: () => import('./components/AddPlantModal'),
+  healthCheck: () => import('./components/AIHealthCheckModal'),
+  details: () => import('./components/PlantDetailModal'),
+  explore: () => import('./components/ExplorePlants'),
+  nurseries: () => import('./components/Nurseries'),
+  plans: () => import('./components/PlansPage'),
+  settings: () => import('./components/settings/SettingsPage'),
+};
+const AddPlantModal = lazy(() => pages.addPlant().then(m => ({ default: m.AddPlantModal })));
+const AIHealthCheckModal = lazy(() => pages.healthCheck().then(m => ({ default: m.AIHealthCheckModal })));
+const PlantDetailModal = lazy(() => pages.details().then(m => ({ default: m.PlantDetailModal })));
+const ExplorePlants = lazy(() => pages.explore().then(m => ({ default: m.ExplorePlants })));
+const Nurseries = lazy(() => pages.nurseries().then(m => ({ default: m.Nurseries })));
+const PlansPage = lazy(() => pages.plans().then(m => ({ default: m.PlansPage })));
+const SettingsPage = lazy(() => pages.settings().then(m => ({ default: m.SettingsPage })));
+const AuthPage = lazy(() => import('./components/auth/AuthPage').then(m => ({ default: m.AuthPage })));
+const SetNewPasswordForm = lazy(() => import('./components/auth/SetNewPasswordForm').then(m => ({ default: m.SetNewPasswordForm })));
+
+const PageLoading = () => (
+  <div className="flex justify-center py-24"><LoaderIcon className="w-8 h-8 animate-spin text-green-600" /></div>
+);
+
+/** Removes the opening screen once the page next to it is really there. */
+const OpeningDone = () => {
+  useEffect(hideSplash, []);
+  return null;
+};
 
 type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 type SortOrder = 'default' | 'watering';
@@ -103,6 +130,16 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<Page>('dashboard');
   const [sortOrder, setSortOrder] = useState<SortOrder>('default');
+
+  // A new version was saved in the background (public/sw.js): offer to switch to it
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => { if (e.data?.type === 'peave-updated') setUpdateReady(true); };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    // The message can come before the app is listening, so also look for ourselves a little later
+    const timer = setTimeout(() => { newVersionSaved().then(ready => { if (ready) setUpdateReady(true); }); }, 5000);
+    return () => { clearTimeout(timer); navigator.serviceWorker?.removeEventListener('message', onMessage); };
+  }, []);
 
   // Load this user's plants from Supabase when they log in
   const userId = currentUser?.id;
@@ -186,6 +223,23 @@ const App: React.FC = () => {
     const timer = setInterval(sync, 60 * 1000);
     return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(timer); };
   }, [online, userId, needsSync, syncPlants]);
+
+  // Soft background tune (off switch at the top and in Settings), and the other pages in the background
+  const [musicNote, setMusicNote] = useState(false);
+  const closeMusicNote = useCallback(() => setMusicNote(false), []);
+  useEffect(() => {
+    if (!userId) return;
+    const stop = startMusic();
+    const preload = setTimeout(() => Object.values(pages).forEach(load => load().catch(() => undefined)), 2500);
+    // The first time, say where the sound comes from
+    const onFirstTap = () => {
+      if (!musicIsOn() || localStorage.getItem('peave_music_note')) return;
+      localStorage.setItem('peave_music_note', '1');
+      setMusicNote(true);
+    };
+    window.addEventListener('pointerup', onFirstTap, { once: true });
+    return () => { stop(); clearTimeout(preload); window.removeEventListener('pointerup', onFirstTap); };
+  }, [userId]);
 
   // Keep this device's push subscription saved for the logged-in user (browsers sometimes renew it)
   useEffect(() => {
@@ -273,14 +327,13 @@ const App: React.FC = () => {
     setHealthReport(null);
     setError(null);
     
-    // Convert to data URL for preview and open modal immediately
-    const imageUrl = await fileToDataUrl(imageFile);
-    setHealthCheckImageUrl(imageUrl);
     setHealthCheckModalOpen(true);
     setIsLoading(true);
     
     try {
-      const imageData = await fileToBase64(imageFile);
+      const photo = await shrinkPhoto(imageFile); // small photo: faster on mobile data
+      setHealthCheckImageUrl(await fileToDataUrl(photo));
+      const imageData = await fileToBase64(photo);
       const reportData = await getAiHealthCheck(plant, imageData);
       setHealthReport(reportData);
     } catch (err) {
@@ -590,21 +643,23 @@ const App: React.FC = () => {
   }
 
   if (isPasswordRecovery) {
-    return <SetNewPasswordForm />;
+    return <Suspense fallback={<PageLoading />}><SetNewPasswordForm /><OpeningDone /></Suspense>;
   }
 
   if (!currentUser) {
-    return <AuthPage />;
+    return <Suspense fallback={<PageLoading />}><AuthPage /><OpeningDone /></Suspense>;
   }
 
   return (
     <div className="min-h-screen">
+      <OpeningDone />
       <Header
         currentPage={currentPage}
         onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); }}
+        today={todayWeather}
       />
       
-      <main className="p-4 pb-28 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      <main className="px-4 pt-9 pb-28 sm:px-6 sm:pt-8 lg:px-8 max-w-7xl mx-auto">
         <OfflineBar offline={!online || showingSaved} pendingCount={pending} />
         {syncError && (
           <div className="mb-6 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
@@ -617,19 +672,26 @@ const App: React.FC = () => {
             <button onClick={() => setSyncError(null)} className="font-semibold hover:underline shrink-0">Dismiss</button>
           </div>
         )}
-        <div key={currentPage} className="page-in">{renderPage()}</div>
+        <div key={currentPage} className="page-in"><Suspense fallback={<PageLoading />}>{renderPage()}</Suspense></div>
       </main>
 
       <TabBar currentPage={currentPage} onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); window.scrollTo(0, 0); }} onAddPlant={openAddPlant} />
-      {watered && (
-        <UndoToast
+      {watered ? (
+        <Toast
           key={watered.time}
+          icon={<WaterDropIcon className="w-5 h-5" />}
           message={watered.plants.length === 1 ? `${watered.plants[0].nickname || watered.plants[0].name} watered` : `${watered.plants.length} plants watered`}
-          onUndo={undoWatering}
+          action={<><UndoIcon className="w-4 h-4" /> Undo</>}
+          onAction={undoWatering}
           onClose={closeUndo}
         />
+      ) : updateReady ? (
+        <Toast key="update" icon={<SparklesIcon className="w-5 h-5" />} message="A new version is ready" action="Refresh" onAction={() => window.location.reload()} />
+      ) : musicNote && (
+        <Toast key="music" icon={<MusicIcon className="w-5 h-5" />} message="Soft music is on" action="Turn off" onAction={() => { setMusicOn(false); setMusicNote(false); }} onClose={closeMusicNote} />
       )}
 
+      <Suspense fallback={null}>
       {isAddModalOpen && (
         <AddPlantModal
           onClose={() => setAddModalOpen(false)}
@@ -662,7 +724,7 @@ const App: React.FC = () => {
           onUpdateSpot={handleUpdatePlantSpot}
         />
       )}
-
+      </Suspense>
     </div>
   );
 };

@@ -87,6 +87,17 @@ App name, tagline, Supabase settings and nursery search radius are in `config.ts
 - `plans.monthly_health_checks` limits AI health checks per month (Free: 3; empty = no separate limit).
   Each health check also uses one AI scan. Change it in the Table Editor.
 
+## Speed, security and sound
+
+- The garden loads first; other pages are separate files fetched right after (`pages` in `App.tsx`).
+- `public/sw.js` opens the saved app at once and looks for a new version in the background. When one is ready,
+  the app shows "A new version is ready" with a Refresh button. The file list comes from `precache.json` (made by `vite.config.ts`).
+- Photos are made smaller on the phone before upload (`utils/photo.ts`), which also removes the location stored in them.
+- Security policy (`contentSecurityPolicy` in `vite.config.ts`): Peave can only talk to the services listed there.
+  **Add a service there when you start using a new one** (for example JazzCash), or the browser will block it.
+- Fonts are part of the app (`fonts.css`). The popular plants in Explore are in `services/popularPlants.ts`.
+- Background music is made by the phone itself (`utils/ambientMusic.ts`), so there is no music file or licence.
+
 ## Known limits (V1)
 
 - Supabase's built-in email sender allows only a few emails per hour. For a real launch, connect your own email provider (SMTP).

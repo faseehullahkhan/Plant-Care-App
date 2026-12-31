@@ -300,6 +300,48 @@ export const TurnIcon: React.FC<IconProps> = ({ className }) => (
   </Icon>
 );
 
+export const MusicIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M7 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+    <path d="M7 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM10 18V6.5L20 4v12M10 10.5 20 8" />
+  </Icon>
+);
+
+export const MusicOffIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <path d="M7 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM10 18v-8M10 6.5 20 4v10M4 4l16 16M14.2 14.9a3 3 0 0 0 4 3.8" />
+  </Icon>
+);
+
+// Where a plant lives
+export const WindowIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M5 3.5h14V17H5V3.5Z" />
+    <path d="M5 17V4.5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1V17M12 3.5V11M5 9.5h4M15 9.5h4M3 17h18M9.5 17l.7 3.5h3.600l.7-3.5M12 17v-3.5M12 14c0-1.7-1.200-2.7-3-2.7 0 1.7 1.200 2.7 3 2.7ZM12 14c0-1.7 1.200-2.7 3-2.7 0 1.7-1.200 2.7-3 2.7Z" />
+  </Icon>
+);
+
+export const ShadeIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M5 3.5h14l2 5H3l2-5Z" />
+    <path d="M5 3.5h14l2 5H3l2-5ZM9.5 3.5l-1 5M14.5 3.5l1 5M3 14.5h18M3 20.5h18M5.5 14.5v6M10 14.5v6M14 14.5v6M18.5 14.5v6" />
+  </Icon>
+);
+
+export const SunnyBalconyIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M12 4.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+    <path d="M12 4.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 1.5v.5M6 7.5h.5M17.5 7.5h.5M7.800 3.300l.4.4M16.200 3.300l-.4.4M3 14.5h18M3 20.5h18M5.5 14.5v6M10 14.5v6M14 14.5v6M18.5 14.5v6" />
+  </Icon>
+);
+
+export const RooftopIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M4 13h12v8H4v-8Z" />
+    <path d="M2.5 13h15M4 13v8h12v-8M8 21v-4h4v4M18 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM13.5 5.5H13M18 10.5V11M14.800 8.7l-.4.4M7 13v-3M7 10c0-1.5-1-2.400-2.600-2.400C4.400 9.100 5.400 10 7 10ZM7 10c0-1.5 1-2.400 2.600-2.400C9.600 9.100 8.600 10 7 10Z" />
+  </Icon>
+);
+
 /** Used on the light/dark switch. */
 export const ThemeSunIcon = SunIcon;
 
