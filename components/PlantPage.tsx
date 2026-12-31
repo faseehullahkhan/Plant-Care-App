@@ -5,6 +5,7 @@ import {
   LeafIcon, SunIcon, WaterDropIcon, ThermometerIcon, HeartbeatIcon, LoaderIcon,
   WarningIcon, SparklesIcon, TrendingUpIcon, RefreshIcon,
 } from './Icons';
+import { WeatherArt } from './WeatherArt';
 
 interface PlantPageProps {
   plant: ExplorePlant;
@@ -149,14 +150,14 @@ export const PlantPage: React.FC<PlantPageProps> = ({ plant, onBack }) => {
         <Section title="Caring for it in Karachi">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {[
-              { key: 'summer', label: 'Summer', when: 'Mar to Jun', emoji: '☀️', tint: 'bg-orange-50 dark:bg-orange-900/20' },
-              { key: 'monsoon', label: 'Monsoon', when: 'Jul to Sep', emoji: '🌧️', tint: 'bg-sky-50 dark:bg-sky-900/20' },
-              { key: 'winter', label: 'Winter', when: 'Dec to Feb', emoji: '🌤️', tint: 'bg-emerald-50 dark:bg-emerald-900/20' },
+              { key: 'summer', label: 'Summer', when: 'Mar to Jun', art: 'hot' as const, tint: 'bg-orange-50 dark:bg-orange-900/20' },
+              { key: 'monsoon', label: 'Monsoon', when: 'Jul to Sep', art: 'rain' as const, tint: 'bg-sky-50 dark:bg-sky-900/20' },
+              { key: 'winter', label: 'Winter', when: 'Dec to Feb', art: 'mild' as const, tint: 'bg-emerald-50 dark:bg-emerald-900/20' },
             ].map(s => {
               const text = g.seasons?.[s.key as 'summer' | 'monsoon' | 'winter'];
               return text ? (
                 <div key={s.key} className={`p-4 rounded-lg ${s.tint}`}>
-                  <p className="font-semibold text-gray-800 dark:text-gray-100">{s.emoji} {s.label} <span className="font-normal text-xs text-gray-500 dark:text-gray-400">({s.when})</span></p>
+                  <p className="font-semibold text-gray-800 dark:text-gray-100"><WeatherArt kind={s.art} className="inline w-8 h-8 mr-1" /> {s.label} <span className="font-normal text-xs text-gray-500 dark:text-gray-400">({s.when})</span></p>
                   <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">{text}</p>
                 </div>
               ) : null;

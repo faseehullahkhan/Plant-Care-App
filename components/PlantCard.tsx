@@ -1,7 +1,8 @@
 import React, { useMemo, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Plant } from '../types';
-import { WaterDropIcon, SunIcon, ThermometerIcon, SparklesIcon, TrashIcon, CalendarIcon, WarningIcon, ClockIcon, PencilIcon, DocumentTextIcon, ChartBarIcon, HeartbeatIcon, ChartPieIcon, LeafIcon } from './Icons';
-import { WateringChart } from './WateringChart';
+import { CalendarIcon, ChevronIcon, ClockIcon, DocumentTextIcon, HeartbeatIcon, PencilIcon, SunIcon, ThermometerIcon, TrashIcon, WarningIcon, WaterDropIcon } from './Icons';
+import { PlantIllustration } from './PlantIllustration';
 
 interface PlantCardProps {
   plant: Plant;
@@ -14,6 +15,7 @@ interface PlantCardProps {
 
 export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCheck, onDelete, onUpdateNotes, onViewDetails }) => {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [currentNotes, setCurrentNotes] = useState(plant.notes || '');
   const healthCheckFileInputRef = useRef<HTMLInputElement>(null);
@@ -76,19 +78,15 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
   const isOverdue = daysUntilWatering < 0;
 
   const wateringStatusText = () => {
-    if (isOverdue) return `Overdue by ${Math.abs(daysUntilWatering)} day(s)`;
-    if (daysUntilWatering === 0) return 'Needs watering today!';
-    if (daysUntilWatering === 1) return `Water in 1 day`;
+    if (isOverdue) return daysUntilWatering === -1 ? 'Water was due yesterday' : `Water was due ${Math.abs(daysUntilWatering)} days ago`;
+    if (daysUntilWatering === 0) return 'Water today';
+    if (daysUntilWatering === 1) return 'Water tomorrow';
     return `Water in ${daysUntilWatering} days`;
   };
 
-  const wateringStatusColor = () => {
-    if (daysUntilWatering <= 0) return 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300';
-    if (daysUntilWatering <= 2) return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300';
-    return 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300';
-  };
+  const waterLevel = Math.min(100, Math.max(4, (daysUntilWatering / plant.wateringFrequency) * 100));
 
-  const cardBorderClass = isOverdue ? 'border-2 border-red-500 dark:border-red-600' : 'border border-gray-200 dark:border-slate-700';
+  const cardBorderClass = isOverdue ? '!border-red-400 dark:!border-red-700' : '';
 
   return (
     <>
@@ -100,7 +98,7 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
         accept="image/*"
       />
       
-      {isDeleteConfirmVisible && (
+      {isDeleteConfirmVisible && createPortal(
         <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
           <div className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl w-full max-w-sm p-6 text-center animate-fade-in-up">
             <WarningIcon className="w-16 h-16 text-red-500 mx-auto mb-4" />
@@ -123,7 +121,8 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       
       <div className={`spotlight h-full bg-white dark:bg-slate-800 rounded-[24px] border border-gray-200/70 dark:border-slate-700 shadow-md hover:shadow-lg dark:shadow-black/20 overflow-hidden flex flex-col transition-all duration-300 transform hover:-translate-y-1.5 group ${cardBorderClass}`}>
@@ -136,14 +135,14 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
                 {plant.imageUrl ? (
                   <img src={plant.imageUrl} alt={plant.name} className="w-full h-48 object-cover" />
                 ) : (
-                  <div className="w-full h-48 flex items-center justify-center bg-gradient-to-br from-green-50 to-gray-100 dark:from-slate-700 dark:to-slate-800">
-                    <LeafIcon className="w-14 h-14 text-green-600/40" />
+                  <div className="w-full h-48 flex items-end justify-center bg-gradient-to-br from-green-50 to-gray-100 dark:from-slate-700 dark:to-slate-800">
+                    <PlantIllustration id={plant.id} name={`${plant.name} ${plant.scientificName ?? ''}`} thirst={daysUntilWatering <= 0 ? 0.7 : 0} className="h-44" />
                   </div>
                 )}
                 <div className="absolute top-2 right-2">
                 <button 
                     onClick={(e) => { e.stopPropagation(); setIsDeleteConfirmVisible(true); }}
-                    className="p-2 bg-white/50 dark:bg-black/50 backdrop-blur-sm rounded-full text-gray-700 dark:text-gray-300 hover:bg-red-500 hover:text-white dark:hover:text-white transition-all duration-300 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    className="p-2 bg-white/50 dark:bg-black/50 backdrop-blur-sm rounded-full text-gray-700 dark:text-gray-300 hover:bg-red-500 hover:text-white dark:hover:text-white transition-all duration-300 [@media(hover:hover)]:opacity-0 group-hover:!opacity-100 focus:!opacity-100"
                     aria-label="Delete plant"
                 >
                     <TrashIcon className="w-5 h-5"/>
@@ -155,16 +154,30 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
             <div className="p-5">
                 <h3 className="text-xl font-bold capitalize truncate text-gray-900 dark:text-white">{plant.nickname || plant.name}</h3>
                 {plant.nickname && <p className="text-sm text-gray-500 dark:text-gray-400 capitalize -mt-1">{plant.name}</p>}
-                <div className={`mt-2 text-sm font-semibold px-3 py-1 rounded-full text-center flex items-center justify-center gap-2 ${wateringStatusColor()}`}>
-                    {isOverdue && <WarningIcon className="w-4 h-4" />}
-                    <span>{wateringStatusText()}</span>
+                {/* Water level: full right after watering, empty when it's due */}
+                <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300">
+                    {isOverdue ? <WarningIcon className="w-5 h-5 shrink-0 text-red-600 dark:text-red-400" /> : <WaterDropIcon className="w-5 h-5 shrink-0 text-sky-600 dark:text-sky-400" />}
+                    <span className={daysUntilWatering <= 0 ? 'text-red-700 dark:text-red-300' : ''}>{wateringStatusText()}</span>
+                </div>
+                <div className="mt-2 h-2.5 rounded-full bg-gray-200 dark:bg-slate-700 overflow-hidden" aria-hidden="true">
+                    <div className={`water-level h-full rounded-full ${daysUntilWatering <= 0 ? 'bg-red-500' : daysUntilWatering <= 2 ? 'bg-amber-400' : 'bg-sky-500'}`} style={{ width: `${waterLevel}%` }} />
                 </div>
             </div>
         </div>
         
         {/* Bottom Content Area */}
-        <div className="p-5 bg-gray-50 dark:bg-slate-800/50 flex-grow flex flex-col">
+        <div className="px-5 pb-5 pt-3 bg-gray-50 dark:bg-slate-800/50 flex-grow flex flex-col">
             <div className="flex-grow">
+                <button
+                    onClick={() => setShowMore(v => !v)}
+                    aria-expanded={showMore}
+                    className="w-full h-9 flex items-center justify-between text-sm font-semibold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+                >
+                    Care details and notes
+                    <ChevronIcon className={`w-5 h-5 transition-transform duration-200 ${showMore ? 'rotate-180' : ''}`} />
+                </button>
+                {showMore && (
+                <div className="mt-2 animate-fade-in">
                 <div className="space-y-3 text-gray-600 dark:text-gray-400">
                     <div className="flex items-center gap-3">
                     <SunIcon className="w-5 h-5 text-yellow-500 flex-shrink-0" />
@@ -264,15 +277,17 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
                     ) : (
                         <div className="mt-2 pl-8 pr-2">
                             <p className="text-sm text-gray-500 dark:text-gray-400 italic whitespace-pre-wrap min-h-[20px]">
-                                {plant.notes || 'No notes yet. Click the pencil to add one!'}
+                                {plant.notes || 'No notes yet. Tap the pencil to add one.'}
                             </p>
                         </div>
                     )}
                 </div>
+                </div>
+                )}
             </div>
 
             {/* Pill buttons: light outline for the everyday action, dark "ink" for the AI action */}
-            <div className="mt-6 grid grid-cols-2 gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="mt-3 grid grid-cols-2 gap-2" onClick={(e) => e.stopPropagation()}>
                 <button
                   onClick={() => onWater(plant.id)}
                   className="w-full h-11 flex items-center justify-center gap-1.5 px-3 text-[13px] font-bold whitespace-nowrap rounded-full bg-[#F5F8F4] dark:bg-slate-700 text-gray-800 dark:text-gray-100 border border-gray-300/80 dark:border-slate-600 shadow-sm hover:border-green-600 hover:text-green-700 dark:hover:text-green-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 transition-colors duration-200"

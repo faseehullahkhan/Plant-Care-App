@@ -7,7 +7,8 @@ import { Plant } from '../types';
 import * as plantsRepo from './plantsRepo';
 import { clearSavedPhotos, getSavedPhoto } from './photoCache';
 
-type Changes = Partial<Plant>;
+// "undone": watering times the user took back, so merging doesn't bring them back
+export type Changes = Partial<Plant> & { undone?: string[] };
 type Pending = Record<string, Changes>; // plant id -> changed fields
 
 const plantsKey = (userId: string) => `peave_saved_plants_${userId}`;
@@ -68,7 +69,8 @@ export const pendingCount = (userId: string) => Object.keys(readPending(userId))
 /** Remember a change until it's saved online. Returns false if this device can't store it. */
 export const queueChange = (userId: string, plantId: string, changes: Changes): boolean => {
   const pending = readPending(userId);
-  pending[plantId] = { ...pending[plantId], ...changes };
+  const undone = [...(pending[plantId]?.undone ?? []), ...(changes.undone ?? [])];
+  pending[plantId] = { ...pending[plantId], ...changes, ...(undone.length ? { undone } : {}) };
   return writePending(userId, pending);
 };
 
@@ -86,14 +88,17 @@ const latest = (a?: string, b?: string) => (time(a) >= time(b) ? a : b);
  * Combine a waiting change with the plant as it is online now. The same plant may have been
  * watered or measured on another phone meanwhile: keep both records instead of overwriting one.
  */
-export const mergeChanges = (server: Plant, changes: Changes): Changes => {
-  const merged: Changes = { ...changes };
-  if (changes.lastWatered) merged.lastWatered = latest(changes.lastWatered, server.lastWatered);
+export const mergeChanges = (server: Plant, changes: Changes): Partial<Plant> => {
+  const { undone = [], ...rest } = changes;
+  const merged: Partial<Plant> = { ...rest };
+  const takenBack = new Set(undone.map(time));
+  const keep = (iso?: string) => (iso && !takenBack.has(time(iso)) ? iso : undefined);
+  if (changes.lastWatered) merged.lastWatered = latest(keep(changes.lastWatered), keep(server.lastWatered)) ?? changes.lastWatered;
   if (changes.lastRotated) merged.lastRotated = latest(changes.lastRotated, server.lastRotated);
   if (changes.lastRepotted) merged.lastRepotted = latest(changes.lastRepotted, server.lastRepotted);
   if (changes.wateringHistory) {
     const byTime = new Map([...server.wateringHistory, ...changes.wateringHistory].map(d => [time(d), d]));
-    merged.wateringHistory = [...byTime.entries()].sort((a, b) => b[0] - a[0]).map(([, d]) => d).slice(0, 10);
+    merged.wateringHistory = [...byTime.entries()].sort((a, b) => b[0] - a[0]).map(([, d]) => d).filter(d => keep(d)).slice(0, 10);
   }
   if (changes.growthHistory) {
     const byId = new Map([...(server.growthHistory ?? []), ...changes.growthHistory].map(g => [g.id, g]));
@@ -136,7 +141,7 @@ const sendPending = async (userId: string): Promise<string | null> => {
     // Remove what was just sent, but keep anything the user changed in the meantime
     const now = readPending(userId);
     const left = Object.entries(now[plantId] ?? {}).filter(([k, v]) =>
-      JSON.stringify(v) !== JSON.stringify(changes[k as keyof Plant]) || !(k in changes));
+      JSON.stringify(v) !== JSON.stringify(changes[k as keyof Changes]) || !(k in changes));
     if (left.length) now[plantId] = Object.fromEntries(left);
     else delete now[plantId];
     writePending(userId, now);

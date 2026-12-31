@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Reminder } from '../types';
+import { Plant, Reminder } from '../types';
+import { BalconyLedge } from './BalconyLedge';
 
 // Peave's signature: the dashboard opens with the sky as it is right now.
 // Plants live by light, so the hero shows the real time of day: dawn, day, golden hour or night,
@@ -35,12 +36,15 @@ export const SKY: Record<Phase, { bg: string; orb: string; glow: string; text: s
 
 interface DaylightHeroProps {
   firstName: string;
-  plantCount: number;
+  plants: Plant[];
   reminders: Reminder[];
   onAddPlant: () => void;
+  onWater: (plantId: string) => void;
+  onOpenPlant: (plant: Plant) => void;
 }
 
-export const DaylightHero: React.FC<DaylightHeroProps> = ({ firstName, plantCount, reminders, onAddPlant }) => {
+export const DaylightHero: React.FC<DaylightHeroProps> = ({ firstName, plants, reminders, onAddPlant, onWater, onOpenPlant }) => {
+  const plantCount = plants.length;
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60 * 1000);
@@ -63,12 +67,12 @@ export const DaylightHero: React.FC<DaylightHeroProps> = ({ firstName, plantCoun
   const h = now.getHours();
   const greeting = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 22 ? 'Good evening' : 'Good night';
 
-  const dueToday = reminders.filter(r => r.daysLeft <= 0);
+  const dueToday = reminders.filter(r => r.daysLeft <= 0 && !r.skip);
   const thirsty = dueToday.filter(r => r.type === 'water').length;
 
   let status: string;
   if (plantCount === 0) status = 'Add your first plant and Peave will start looking after it with you.';
-  else if (dueToday.length === 0) status = `All ${plantCount} of your plants are looked after today. Nothing to do but enjoy them.`;
+  else if (dueToday.length === 0) status = plantCount === 1 ? 'Your plant is looked after today. Nothing to do but enjoy it.' : `All ${plantCount} plants are looked after today. Nothing to do but enjoy them.`;
   else if (thirsty > 0) status = `${thirsty} ${thirsty === 1 ? 'plant is' : 'plants are'} thirsty today${dueToday.length > thirsty ? `, plus ${dueToday.length - thirsty} more ${dueToday.length - thirsty === 1 ? 'task' : 'tasks'}` : ''}.`;
   else status = `${dueToday.length} care ${dueToday.length === 1 ? 'task is' : 'tasks are'} waiting for you today.`;
 
@@ -76,7 +80,7 @@ export const DaylightHero: React.FC<DaylightHeroProps> = ({ firstName, plantCoun
 
   return (
     <section
-      className="relative overflow-hidden rounded-[32px] mb-8 min-h-[260px] sm:min-h-[300px] border border-black/5"
+      className="relative overflow-hidden rounded-[32px] mb-8 border border-black/5"
       style={{ background: sky.bg }}
       aria-label="Today in your garden"
     >
@@ -96,30 +100,27 @@ export const DaylightHero: React.FC<DaylightHeroProps> = ({ firstName, plantCoun
           style={{ backgroundImage: 'radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 20%, #fff, transparent), radial-gradient(1.5px 1.5px at 85% 55%, #fff, transparent), radial-gradient(1px 1px at 40% 15%, #fff, transparent), radial-gradient(1px 1px at 60% 65%, #fff, transparent)' }} />
       )}
       {/* Soft drifting haze */}
-      <div className={`clouds absolute -bottom-10 left-0 w-[200%] h-40 ${isNight ? 'opacity-10' : 'opacity-40'}`} aria-hidden="true"
+      <div className={`clouds absolute bottom-10 left-0 w-[200%] h-40 ${isNight ? 'opacity-10' : 'opacity-40'}`} aria-hidden="true"
         style={{ background: 'radial-gradient(60% 60% at 25% 60%, rgba(255,255,255,.7), transparent 70%), radial-gradient(50% 60% at 75% 70%, rgba(255,255,255,.5), transparent 70%)' }} />
-      {/* Foreground leaves silhouette */}
-      <svg className="absolute bottom-0 right-0 w-64 sm:w-96 opacity-25" viewBox="0 0 400 200" aria-hidden="true">
-        <path d="M400 200 V40 C340 50 300 110 290 200 Z" fill={isNight ? '#3FBA73' : '#0F5631'} />
-        <path d="M330 200 C300 120 250 80 170 70 C190 140 250 190 330 200 Z" fill={isNight ? '#1E9E57' : '#126E3C'} />
-        <path d="M250 200 C240 160 210 130 160 120 C170 165 200 195 250 200 Z" fill={isNight ? '#178A4A' : '#178A4A'} />
-      </svg>
-
-      <div className="relative z-10 p-6 sm:p-10 max-w-2xl">
+      <div className="relative z-10 px-6 pt-6 pb-4 sm:px-10 sm:pt-10 max-w-2xl">
         <p className="text-sm font-semibold" style={{ color: sky.sub }}>{timeLabel}</p>
         <h1 className="mt-2 text-4xl sm:text-6xl font-extrabold leading-[0.95]" style={{ color: sky.text }}>
           {greeting},<br />{firstName}.
         </h1>
         <p className="mt-4 text-base sm:text-lg max-w-md" style={{ color: sky.sub }}>{status}</p>
-        <button
-          onClick={onAddPlant}
-          className={`mt-6 h-12 px-6 rounded-full font-bold shadow-lg transition-transform hover:-translate-y-0.5 ${
-            isNight ? 'bg-lime-400 text-gray-900 hover:bg-lime-300' : 'bg-indigo-600 text-[#F5F8F4]'
-          }`}
-        >
-          Add a plant
-        </button>
+        {plantCount === 0 && (
+          <button
+            onClick={onAddPlant}
+            className={`mt-6 h-12 px-6 rounded-full font-bold shadow-lg transition-transform hover:-translate-y-0.5 ${
+              isNight ? 'bg-lime-400 text-gray-900 hover:bg-lime-300' : 'bg-indigo-600 text-[#F5F8F4]'
+            }`}
+          >
+            Add a plant
+          </button>
+        )}
       </div>
+
+      <BalconyLedge plants={plants} reminders={reminders} textColor={sky.text} night={isNight} onWater={onWater} onOpen={onOpenPlant} onAddPlant={onAddPlant} />
     </section>
   );
 };

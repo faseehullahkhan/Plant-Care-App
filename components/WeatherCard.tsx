@@ -1,5 +1,6 @@
 import React from 'react';
 import type { DayWeather } from '../services/weatherService';
+import { WeatherArt } from './WeatherArt';
 import { weatherAdvice } from '../supabase/functions/push-reminders/weatherRules';
 
 interface WeatherCardProps {
@@ -24,7 +25,7 @@ export const WeatherCard: React.FC<WeatherCardProps> = ({ today, tomorrow }) => 
   return (
     <section className={`mb-6 rounded-xl border p-4 sm:p-5 ${ACCENT[advice.kind]}`}>
       <div className="flex items-start gap-4">
-        <div className="text-3xl leading-none" aria-hidden="true">{advice.emoji}</div>
+        <WeatherArt kind={advice.kind} className="w-12 h-12 shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <p className="font-bold text-gray-900 dark:text-gray-100">Karachi today</p>
@@ -37,7 +38,7 @@ export const WeatherCard: React.FC<WeatherCardProps> = ({ today, tomorrow }) => 
           <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">{advice.tip}</p>
           {tomorrow && next && next.kind !== 'mild' && next.kind !== advice.kind && (
             <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
-              Tomorrow: {next.emoji} {Math.round(tomorrow.maxC)}°C{tomorrow.rainMm >= 1 ? `, ${tomorrow.rainMm} mm rain` : ''}.
+              Tomorrow: <WeatherArt kind={next.kind} className="inline w-5 h-5 -mt-1" /> {Math.round(tomorrow.maxC)}°C{tomorrow.rainMm >= 1 ? `, ${tomorrow.rainMm} mm rain` : ''}.
             </p>
           )}
         </div>

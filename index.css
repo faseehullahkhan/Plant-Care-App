@@ -3,3 +3,46 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+  /* ---- Living plants (components/PlantIllustration.tsx) ---- */
+  .pp-part { transition: transform 1.1s cubic-bezier(.34, 1.7, .5, 1); }
+  .pp-leaves { transition: filter .9s ease; }
+  .pp-sway { animation: pp-sway 5s ease-in-out infinite alternate; }
+  .pp-bounce { animation: pp-bounce .7s ease .5s; transform-origin: 60px 130px; }
+  .pp-drop { opacity: 0; animation: pp-drop .75s ease-in both; }
+
+  /* ---- Balcony wall: pierced concrete blocks, seen all over Karachi ---- */
+  .ledge-scroll { scrollbar-width: none; }
+  .ledge-scroll::-webkit-scrollbar { display: none; }
+  .ledge-plant { transition: transform .2s ease; }
+  .ledge-plant:active { transform: scale(.95); }
+  .ledge-name { position: relative; z-index: 1; height: 26px; line-height: 26px; }
+  .jaali {
+    margin-top: -26px; height: 74px; border-top: 26px solid #EADFC9;
+    background: #D9CBB0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M0 0h48v48H0z' fill='%23D9CBB0'/%3E%3Cg fill='%238F7F62'%3E%3Cpath d='M24 5c5 6 5 11 0 16-5-5-5-10 0-16zM24 43c-5-6-5-11 0-16 5 5 5 10 0 16zM5 24c6-5 11-5 16 0-5 5-10 5-16 0zM43 24c-6 5-11 5-16 0 5-5 10-5 16 0z'/%3E%3Cpath d='M0 0h7a7 7 0 0 1-7 7zM48 0v7a7 7 0 0 1-7-7zM0 48v-7a7 7 0 0 1 7 7zM48 48h-7a7 7 0 0 1 7-7z'/%3E%3C/g%3E%3Cpath d='M0 .5h48M.5 0v48' stroke='%23B9A988'/%3E%3C/svg%3E") 0 0 / 48px 48px;
+  }
+
+  .jaali-night { filter: brightness(.72); }
+
+  /* ---- Small answers to a tap ---- */
+  .page-in { animation: page-in .3s ease-out; } /* no "forwards": it would trap pop-ups behind the tab bar */
+  .tab-pop { animation: tab-pop .35s cubic-bezier(.34, 1.7, .5, 1); }
+  .toast-in { animation: toast-in .35s cubic-bezier(.2, .9, .3, 1.2) both; }
+  .water-level { transition: width .9s cubic-bezier(.3, 1.2, .4, 1), background-color .4s; }
+  .scan-line { animation: scan-line 1.8s ease-in-out infinite alternate; }
+}
+
+@keyframes pp-sway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+@keyframes pp-bounce { 0%, 100% { transform: none; } 30% { transform: scale(1.06, .93); } 60% { transform: scale(.96, 1.06); } }
+@keyframes pp-drop { 0% { opacity: 0; transform: translateY(-6px); } 25% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; transform: translateY(72px); } }
+@keyframes page-in { from { opacity: 0; } }
+@keyframes tab-pop { from { transform: scale(.7); } to { transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 24px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes scan-line { from { top: 0; } to { top: calc(100% - 48px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-sway, .pp-bounce, .pp-drop, .page-in, .tab-pop, .scan-line { animation: none; }
+  .pp-part, .pp-leaves, .water-level { transition: none; }
+  .toast-in { animation: none; transform: translate(-50%, 0); }
+}

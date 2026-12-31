@@ -98,7 +98,12 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
                 {previewUrl ? (
                   <div className="relative group">
                     <img src={previewUrl} alt="Plant preview" className="w-full h-48 object-cover rounded-lg" />
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-lg">
+                    {isIdentifying && (
+                      <div className="absolute inset-0 overflow-hidden rounded-lg pointer-events-none" aria-hidden="true">
+                        <div className="scan-line absolute inset-x-0 h-12 border-b-2 border-lime-300 bg-gradient-to-b from-transparent to-lime-300/50" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 flex items-end justify-end p-2 transition-opacity rounded-lg [@media(hover:hover)]:opacity-0 group-hover:!opacity-100">
                       <button
                         type="button"
                         onClick={() => {
@@ -124,7 +129,7 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
                           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                         />
                       </svg>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">Click to upload a photo</p>
+                      <p className="text-sm text-gray-600 dark:text-gray-400">Take or choose a photo</p>
                       <p className="text-xs text-gray-500">Don't know the name? Peave's AI will tell you.</p>
                     </div>
                   </div>

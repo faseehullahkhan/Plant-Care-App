@@ -25,6 +25,8 @@ import * as plantsRepo from './services/plantsRepo';
 import * as offline from './services/offlineStore';
 import { useOnline } from './utils/useOnline';
 import { OfflineBar } from './components/OfflineBar';
+import { TabBar } from './components/TabBar';
+import { UndoToast } from './components/UndoToast';
 import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
 import { LoaderIcon } from './components/Icons';
 import { PlansPage } from './components/PlansPage';
@@ -230,16 +232,17 @@ const App: React.FC = () => {
    * Change one plant: update the screen straight away, then save to the database.
    * Without internet the change waits on this device and is sent later.
    */
-  const changePlant = useCallback((plantId: string, compute: (p: Plant) => Partial<Plant>) => {
+  const changePlant = useCallback((plantId: string, compute: (p: Plant) => offline.Changes) => {
     const before = plantsRef.current.find(p => p.id === plantId);
     if (!before || !userId) return;
-    const changes = compute(before);
+    const allChanges = compute(before);
+    const { undone: _undone, ...changes } = allChanges;
     changeCount.current++;
     const apply = (list: Plant[]) => list.map(p => (p.id === plantId ? { ...p, ...changes } : p));
     setPlants(apply);
     setDetailedPlant(prev => (prev && prev.id === plantId ? { ...prev, ...changes } : prev));
 
-    if (offline.queueChange(userId, plantId, changes)) {
+    if (offline.queueChange(userId, plantId, allChanges)) {
       if (!navigator.onLine) { setPending(offline.pendingCount(userId)); return; }
       offline.flushPending(userId).then(refused => {
         if (userIdRef.current !== userId) return;
@@ -344,15 +347,33 @@ const App: React.FC = () => {
     }
   }, [refreshPlanStatus]);
 
-  const handleWaterPlant = useCallback((plantId: string) => {
-    changePlant(plantId, p => {
-      const newWateredDate = new Date().toISOString();
+  // Watering, with a few seconds to undo a wrong tap
+  const [watered, setWatered] = useState<{ time: string; plants: Plant[] } | null>(null);
+  useEffect(() => setWatered(null), [userId]);
+  const closeUndo = useCallback(() => setWatered(null), []);
+
+  const handleWaterPlants = useCallback((plantIds: string[]) => {
+    const before = plantsRef.current.filter(p => plantIds.includes(p.id));
+    if (!before.length) return;
+    const time = new Date().toISOString();
+    before.forEach(plant => changePlant(plant.id, p => ({
+      lastWatered: time,
       // Newest first; keep the last 10 waterings
-      const history = [newWateredDate, ...(p.wateringHistory?.length ? p.wateringHistory : [p.lastWatered])].slice(0, 10);
-      return { lastWatered: newWateredDate, wateringHistory: history };
-    });
+      wateringHistory: [time, ...(p.wateringHistory?.length ? p.wateringHistory : [p.lastWatered])].slice(0, 10),
+    })));
+    setWatered({ time, plants: before });
     playClick();
   }, [changePlant]);
+  const handleWaterPlant = useCallback((plantId: string) => handleWaterPlants([plantId]), [handleWaterPlants]);
+
+  const undoWatering = useCallback(() => {
+    watered?.plants.forEach(old => changePlant(old.id, () => ({
+      lastWatered: old.lastWatered,
+      wateringHistory: old.wateringHistory,
+      undone: [watered.time],
+    })));
+    setWatered(null);
+  }, [watered, changePlant]);
 
   // Reminders: "Done" on rotate / repot just records today's date
   const handleReminderDone = useCallback((reminder: Reminder) => {
@@ -461,7 +482,7 @@ const App: React.FC = () => {
     if (plants.length === 0) {
       return (
         <>
-          <DaylightHero firstName={firstName} plantCount={0} reminders={[]} onAddPlant={openAddPlant} />
+          <DaylightHero firstName={firstName} plants={[]} reminders={[]} onAddPlant={openAddPlant} onWater={handleWaterPlant} onOpenPlant={setDetailedPlant} />
           <InstallBanner />
           <WeatherCard today={todayWeather} tomorrow={tomorrowWeather} />
         </>
@@ -470,10 +491,10 @@ const App: React.FC = () => {
 
     return (
       <div>
-        <DaylightHero firstName={firstName} plantCount={plants.length} reminders={reminders} onAddPlant={openAddPlant} />
+        <DaylightHero firstName={firstName} plants={plants} reminders={reminders} onAddPlant={openAddPlant} onWater={handleWaterPlant} onOpenPlant={setDetailedPlant} />
         <InstallBanner />
         <WeatherCard today={todayWeather} tomorrow={tomorrowWeather} />
-        <RemindersPanel reminders={reminders} onDone={handleReminderDone} onOpenSettings={() => setCurrentPage('settings')} />
+        <RemindersPanel reminders={reminders} onDone={handleReminderDone} onWaterAll={handleWaterPlants} onOpenSettings={() => setCurrentPage('settings')} />
         <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
           <div>
             <h2 className="text-3xl font-extrabold text-gray-900 dark:text-gray-100">Your plants</h2>
@@ -497,14 +518,14 @@ const App: React.FC = () => {
               className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 font-semibold rounded-lg shadow-sm border border-gray-300 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300"
             >
               <SortIcon className="w-5 h-5" />
-              <span>{sortOrder === 'default' ? 'Sort by Next Watering' : 'Reset Sort'}</span>
+              <span>{sortOrder === 'default' ? 'Thirstiest first' : 'Oldest first'}</span>
             </button>
              <button
                 onClick={openAddPlant}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300 transform hover:scale-105"
+                className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-300 transform hover:scale-105"
             >
                 <PlusIcon className="w-5 h-5" />
-                <span className="hidden sm:inline">Add Plant</span>
+                <span>Add plant</span>
             </button>
           </div>
         </div>
@@ -567,7 +588,7 @@ const App: React.FC = () => {
         onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); }}
       />
       
-      <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      <main className="p-4 pb-28 sm:p-6 lg:p-8 max-w-7xl mx-auto">
         <OfflineBar offline={!online || showingSaved} pendingCount={pending} />
         {syncError && (
           <div className="mb-6 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
@@ -580,8 +601,18 @@ const App: React.FC = () => {
             <button onClick={() => setSyncError(null)} className="font-semibold hover:underline shrink-0">Dismiss</button>
           </div>
         )}
-        {renderPage()}
+        <div key={currentPage} className="page-in">{renderPage()}</div>
       </main>
+
+      <TabBar currentPage={currentPage} onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); window.scrollTo(0, 0); }} onAddPlant={openAddPlant} />
+      {watered && (
+        <UndoToast
+          key={watered.time}
+          message={watered.plants.length === 1 ? `${watered.plants[0].nickname || watered.plants[0].name} watered` : `${watered.plants.length} plants watered`}
+          onUndo={undoWatering}
+          onClose={closeUndo}
+        />
+      )}
 
       {isAddModalOpen && (
         <AddPlantModal
