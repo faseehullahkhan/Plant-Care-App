@@ -30,7 +30,7 @@ import { UndoToast } from './components/UndoToast';
 import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
 import { LoaderIcon } from './components/Icons';
 import { PlansPage } from './components/PlansPage';
-import { loadPlanStatus, loadSavedPlanStatus } from './services/planService';
+import { healthChecksLeft, loadPlanStatus, loadSavedPlanStatus } from './services/planService';
 import { PlanStatus } from './types';
 
 type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
@@ -258,6 +258,16 @@ const App: React.FC = () => {
     });
   }, [userId, syncPlants]);
 
+  // Checked before the user picks a photo; the server enforces the same limits
+  const canHealthCheck = useCallback(() => {
+    if (!planStatus || healthChecksLeft(planStatus) > 0) return true;
+    const { plan, scansUsedThisMonth } = planStatus;
+    goToPlans(scansUsedThisMonth >= plan.monthlyScans
+      ? `You've used all ${plan.monthlyScans} AI scans on the ${plan.name} plan this month. They reset on the 1st.`
+      : `You've used all ${plan.monthlyHealthChecks} AI health checks on the ${plan.name} plan this month. They reset on the 1st. Upgrade for more.`);
+    return false;
+  }, [planStatus, goToPlans]);
+
   const handleHealthCheck = useCallback(async (plant: Plant, imageFile: File) => {
     setSelectedPlant(plant);
     setHealthReport(null);
@@ -273,7 +283,6 @@ const App: React.FC = () => {
       const imageData = await fileToBase64(imageFile);
       const reportData = await getAiHealthCheck(plant, imageData);
       setHealthReport(reportData);
-      refreshPlanStatus();
     } catch (err) {
        const errorMessage = err instanceof Error ? err.message : 'Failed to get AI Health Check. Please try again.';
       setError(errorMessage);
@@ -281,6 +290,7 @@ const App: React.FC = () => {
       setHealthReport(null);
     } finally {
       setIsLoading(false);
+      refreshPlanStatus();
     }
   }, [refreshPlanStatus]);
 
@@ -509,6 +519,11 @@ const App: React.FC = () => {
                 <span className="px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300">
                   {Math.max(0, planStatus.plan.monthlyScans - planStatus.scansUsedThisMonth)} AI scans left this month
                 </span>
+                {planStatus.plan.monthlyHealthChecks != null && (
+                  <span className="px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300">
+                    {healthChecksLeft(planStatus)} health {healthChecksLeft(planStatus) === 1 ? 'check' : 'checks'} left
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -537,6 +552,7 @@ const App: React.FC = () => {
               plant={plant}
               onWater={handleWaterPlant}
               onHealthCheck={handleHealthCheck}
+              canHealthCheck={canHealthCheck}
               onDelete={handleDeletePlant}
               onUpdateNotes={handleUpdatePlantNotes}
               onViewDetails={() => setDetailedPlant(plant)}

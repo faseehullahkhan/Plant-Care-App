@@ -4,7 +4,7 @@
 // - Opens Peave when a notification is tapped
 // - Keeps the last loaded page so Peave still opens when the internet is down
 
-const CACHE = 'peave-shell-v3';
+const CACHE = 'peave-shell-v4';
 const PHOTOS = 'peave-photos-v1'; // the user's saved plant photos, managed by services/photoCache.ts
 const FONTS = 'peave-fonts-v1';
 const SCOPE = self.registration.scope; // e.g. https://faseehullahkhan.github.io/Plant-Care-App/
@@ -50,7 +50,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const res = await fetch(req);
-        if (res.ok && url.href.startsWith(SCOPE)) {
+        // Only the app itself: the privacy pages must not replace the saved app
+        if (res.ok && [new URL(SCOPE).pathname, new URL('index.html', SCOPE).pathname].includes(url.pathname)) {
           const cache = await caches.open(CACHE);
           cache.put(SCOPE, res.clone());
         }

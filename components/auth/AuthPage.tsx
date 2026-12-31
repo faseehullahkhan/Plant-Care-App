@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { LogoMark } from '../Logo';
 import { SKY, phaseFor } from '../DaylightHero';
-import { APP_NAME, APP_TAGLINE } from '../../config';
+import { APP_NAME, APP_TAGLINE, PRIVACY_URL } from '../../config';
 import { LoginForm } from './LoginForm';
 import { SignUpForm } from './SignUpForm';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
@@ -38,10 +38,13 @@ export const AuthPage: React.FC = () => {
                     {APP_NAME}
                 </h1>
             </div>
-            <p className="text-center font-semibold text-gray-900/80 -mt-2 mb-6">{APP_TAGLINE}</p>
+            <p className="text-center font-semibold -mt-2 mb-6" style={{ color: SKY[phaseFor(new Date().getHours())].text }}>{APP_TAGLINE}</p>
             <div className="bg-white/95 dark:bg-slate-800/95 backdrop-blur rounded-[28px] shadow-2xl border border-white/70 dark:border-slate-700 p-6 sm:p-8">
                 {renderView()}
             </div>
+            <p className="mt-4 text-center text-sm">
+                <a href={PRIVACY_URL} target="_blank" rel="noopener" className="inline-block px-3 py-1 rounded-full bg-white/80 text-gray-900 font-semibold underline">Privacy policy</a>
+            </p>
         </div>
     </div>
   );

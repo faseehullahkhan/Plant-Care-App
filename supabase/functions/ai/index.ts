@@ -413,27 +413,53 @@ Deno.serve(async (req: Request) => {
     const kind = BROWSE_ACTIONS.has(body.action) ? "browse" : "scan";
     let monthlyLimit: number | null = null;
     let planName = "";
+    let healthLimit: number | null = null; // some plans allow only part of the scans as health checks
     if (kind === "scan") {
       const { data: plan, error: planError } = await admin
         .from("profiles")
-        .select("plans(name, monthly_scans)")
+        .select("plans(name, monthly_scans, monthly_health_checks)")
         .eq("id", user.id)
         .single();
       if (planError) throw planError;
       // deno-lint-ignore no-explicit-any
-      const p = (plan as any).plans as { name: string; monthly_scans: number };
+      const p = (plan as any).plans as { name: string; monthly_scans: number; monthly_health_checks: number | null };
       monthlyLimit = p.monthly_scans;
       planName = p.name;
+      if (body.action === "healthCheck") healthLimit = p.monthly_health_checks;
     }
+    // Give back what this request used (only what was really counted)
+    const counted: string[] = [];
+    const refund = async () => {
+      for (const k of counted) await admin.rpc("refund_ai_usage", { p_user: user.id, p_kind: k });
+    };
+
+    if (healthLimit !== null) {
+      const { data: rows, error } = await admin.rpc("use_ai_quota", {
+        p_user: user.id, p_kind: "health", p_daily_limit: null, p_monthly_limit: healthLimit,
+      });
+      if (error) throw error;
+      if (!(rows as { allowed: boolean }[])[0]?.allowed) {
+        throw new UserError(
+          `You've used all ${healthLimit} AI health checks on the ${planName} plan this month. They reset on the 1st. Upgrade for more.`,
+          429,
+        );
+      }
+      counted.push("health");
+    }
+
     const { data: quotaRows, error: quotaError } = await admin.rpc("use_ai_quota", {
       p_user: user.id,
       p_kind: kind,
       p_daily_limit: kind === "browse" ? BROWSE_DAILY_LIMIT : null,
       p_monthly_limit: monthlyLimit,
     });
-    if (quotaError) throw quotaError;
+    if (quotaError) {
+      await refund();
+      throw quotaError;
+    }
     const quota = (quotaRows as { allowed: boolean }[])[0];
     if (!quota?.allowed) {
+      await refund();
       if (kind === "browse") throw new UserError("You've used a lot of AI lookups today. They reset tomorrow.", 429);
       throw new UserError(
         `You've used all ${monthlyLimit} AI scans on the ${planName} plan this month. You can still add plants by typing their name. Upgrade for more scans.`,
@@ -441,12 +467,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const ctx = await buildKarachiContext(admin, body?.plant?.spot);
+    counted.push(kind);
+
     try {
+      const ctx = await buildKarachiContext(admin, body?.plant?.spot);
       return json({ data: await handler(body, ctx) });
     } catch (err) {
       // The AI failed (busy, bad answer, bad photo): give the scan back
-      await admin.rpc("refund_ai_usage", { p_user: user.id, p_kind: kind });
+      await refund();
       throw err;
     }
   } catch (err) {

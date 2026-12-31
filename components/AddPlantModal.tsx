@@ -156,6 +156,9 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({ onClose, onAddPlan
                 {isIdentifying ? 'Looking at your plant…' : 'Identify with AI'}
               </button>
             )}
+            {imageFile && !identification && (
+              <p className="!mt-1 text-xs text-gray-500 dark:text-gray-400">The photo is sent to Google's AI, so keep people and private things out of it.</p>
+            )}
             {identifyError && (
               <p className="text-amber-600 dark:text-amber-400 text-sm">
                 {identifyError}

@@ -78,6 +78,15 @@ App name, tagline, Supabase settings and nursery search radius are in `config.ts
 - Logging out removes the saved data from the device.
 - Tailwind is built into the app (`tailwind.config.js`, `index.css`), not loaded from a CDN.
 
+## Privacy, account deletion and health check limit
+
+- `public/privacy.html` and `public/delete-account.html` are public pages (Google Play asks for both links).
+  Update them whenever Peave starts saving or sharing something new.
+- Settings -> Privacy and your data -> Delete my account calls `supabase/functions/delete-account/`: it checks the
+  password, removes the user's photos, then the account. The database removes everything else with it.
+- `plans.monthly_health_checks` limits AI health checks per month (Free: 3; empty = no separate limit).
+  Each health check also uses one AI scan. Change it in the Table Editor.
+
 ## Known limits (V1)
 
 - Supabase's built-in email sender allows only a few emails per hour. For a real launch, connect your own email provider (SMTP).

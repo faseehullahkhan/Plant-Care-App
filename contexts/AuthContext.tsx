@@ -20,6 +20,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   signup: (name: string, email: string, password: string) => Promise<SignupResult>;
   logout: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   updateUser: (name: string, email: string) => Promise<{ emailChangePending: boolean }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateAvatar: (avatarDataUrl: string | null) => Promise<void>;
@@ -173,6 +174,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (userId) await clearOfflineData(userId);
   };
 
+  /** Delete the account and everything in it (supabase/functions/delete-account), then clean this device. */
+  const deleteAccount = async (password: string) => {
+    if (!currentUser) throw new Error('No user is currently logged in.');
+    const { id, email } = currentUser;
+    const { error } = await supabase.functions.invoke('delete-account', { body: { password } });
+    if (error) {
+      const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+      throw new Error(body?.error || 'Your account could not be deleted. Please check your internet connection and try again.');
+    }
+    await disablePush().catch(() => undefined);
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    [SAVED_USER_KEY, `plants_${email}`, `plants_${email}_imported_backup`].forEach(key => localStorage.removeItem(key));
+    setCurrentUser(null);
+    await clearOfflineData(id);
+  };
+
   const updateUser = async (name: string, email: string) => {
     if (!currentUser) throw new Error('No user is currently logged in.');
     const trimmedName = name.trim();
@@ -231,6 +248,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     login,
     signup,
     logout,
+    deleteAccount,
     updateUser,
     changePassword,
     updateAvatar,

@@ -134,6 +134,7 @@ export interface Plan {
   yearlyPricePkr?: number;
   plantLimit: number | null; // null = unlimited
   monthlyScans: number;
+  monthlyHealthChecks?: number | null; // null = no separate limit
   features: string[];
 }
 
@@ -141,6 +142,7 @@ export interface PlanStatus {
   plan: Plan;
   plans: Plan[];
   scansUsedThisMonth: number;
+  healthChecksUsedThisMonth?: number;
   waitlistPlanId: string | null;
 }
 

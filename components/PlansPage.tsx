@@ -81,6 +81,9 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
         <UsageBar label="Plants" used={plantCount} limit={current.plantLimit} />
         {/* Never show more scans than the limit (refused requests are not counted) */}
         <UsageBar label="AI scans this month" used={Math.min(scansUsedThisMonth, current.monthlyScans)} limit={current.monthlyScans} />
+        {current.monthlyHealthChecks != null && (
+          <UsageBar label="AI health checks this month" used={Math.min(status.healthChecksUsedThisMonth ?? 0, current.monthlyHealthChecks)} limit={current.monthlyHealthChecks} />
+        )}
       </section>
 
       {/* Plan cards */}

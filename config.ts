@@ -9,6 +9,10 @@ export const APP_TAGLINE = 'Every patta matters.';
 // Sign-up and password-reset emails send people back here.
 export const APP_URL = window.location.origin + import.meta.env.BASE_URL;
 
+// Public pages (public/privacy.html and public/delete-account.html). Google Play asks for both links.
+export const PRIVACY_URL = `${import.meta.env.BASE_URL}privacy.html`;
+export const DELETE_ACCOUNT_URL = `${import.meta.env.BASE_URL}delete-account.html`;
+
 // The AI model is set on the server (supabase/functions/ai/index.ts, or the AI_MODEL secret).
 
 // How far to look for plant nurseries (in metres).

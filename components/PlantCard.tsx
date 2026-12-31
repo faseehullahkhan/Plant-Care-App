@@ -8,12 +8,13 @@ interface PlantCardProps {
   plant: Plant;
   onWater: (id: string) => void;
   onHealthCheck: (plant: Plant, imageFile: File) => void;
+  canHealthCheck: () => boolean; // false (and explains why) when the monthly limit is used up
   onDelete: (id: string) => void;
   onUpdateNotes: (id: string, notes: string) => void;
   onViewDetails: () => void;
 }
 
-export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCheck, onDelete, onUpdateNotes, onViewDetails }) => {
+export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCheck, canHealthCheck, onDelete, onUpdateNotes, onViewDetails }) => {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -58,7 +59,7 @@ export const PlantCard: React.FC<PlantCardProps> = ({ plant, onWater, onHealthCh
 
   const handleHealthCheckClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    healthCheckFileInputRef.current?.click();
+    if (canHealthCheck()) healthCheckFileInputRef.current?.click();
   };
 
   const handleFileSelectedForHealthCheck = (e: React.ChangeEvent<HTMLInputElement>) => {

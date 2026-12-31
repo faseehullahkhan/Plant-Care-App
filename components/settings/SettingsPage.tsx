@@ -2,6 +2,7 @@ import React from 'react';
 import { UpdateProfileForm } from './UpdateProfileForm';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { UpdateAvatarForm } from './UpdateAvatarForm';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { NotificationSettings } from '../NotificationSettings';
 
 export const SettingsPage: React.FC = () => {
@@ -22,6 +23,7 @@ export const SettingsPage: React.FC = () => {
           <NotificationSettings />
           <UpdateProfileForm />
           <ChangePasswordForm />
+          <DeleteAccountForm />
         </div>
       </div>
     </div>

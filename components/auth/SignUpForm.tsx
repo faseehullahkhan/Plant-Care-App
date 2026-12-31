@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PRIVACY_URL } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import { LoaderIcon } from '../Icons';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
@@ -125,6 +126,10 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({ onSwitchToLogin }) => {
           </p>
         )}
         
+        <p className="text-xs text-gray-600 dark:text-gray-400">
+          By creating an account you confirm that you are 18 or older and have read the{' '}
+          <a href={PRIVACY_URL} target="_blank" rel="noopener" className="font-semibold text-green-700 dark:text-green-400 underline">privacy policy</a>.
+        </p>
         <button
           type="submit"
           disabled={loading}
