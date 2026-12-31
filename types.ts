@@ -127,6 +127,44 @@ export interface User {
   email: string;
   avatarUrl?: string;
 }
+export type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings' | 'payments';
+
+// ---------- Payments (JazzCash / Raast, checked by the owner) ----------
+export interface PaymentOverview {
+  enabled: boolean;
+  accountKind: 'till' | 'mobile';
+  accountNumber: string;
+  accountTitle: string;
+  expiresAt: string | null; // when the paid plan ends
+  latest: {
+    id: string;
+    planId: string;
+    period: 'month' | 'year';
+    amountPkr: number;
+    transactionId: string;
+    status: 'pending' | 'approved' | 'rejected';
+    note: string | null;
+    createdAt: string;
+  } | null;
+  isAdmin: boolean;
+  waiting: number; // payments the owner still has to check
+}
+
+export interface AdminPayment {
+  id: string;
+  name: string | null;
+  email: string | null;
+  planId: string;
+  period: 'month' | 'year';
+  amountPkr: number;
+  transactionId: string;
+  status: 'pending' | 'approved' | 'rejected';
+  note: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  planUntil: string | null;
+}
+
 // ---------- Plans (Free / Plus / Pro) ----------
 export interface Plan {
   id: string;

@@ -300,6 +300,13 @@ export const TurnIcon: React.FC<IconProps> = ({ className }) => (
   </Icon>
 );
 
+export const WalletIcon: React.FC<IconProps> = ({ className }) => (
+  <Icon className={className}>
+    <Tint d="M4 8h14.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H6a2 2 0 0 1-2-2V8Z" />
+    <path d="M17 8V5.5A1.5 1.5 0 0 0 15.5 4H6a2 2 0 0 0 0 4h12.5A1.5 1.5 0 0 1 20 9.5v9a1.5 1.5 0 0 1-1.5 1.5H6a2 2 0 0 1-2-2V6M20 12.5h-4a1.75 1.75 0 0 0 0 3.5h4" />
+  </Icon>
+);
+
 export const MusicIcon: React.FC<IconProps> = ({ className }) => (
   <Icon className={className}>
     <Tint d="M7 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />

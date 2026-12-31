@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Plan, PlanStatus } from '../types';
+import { PaymentOverview, Plan, PlanStatus } from '../types';
+import { formatDate } from '../services/paymentService';
+import { PaymentSheet } from './PaymentSheet';
 import { formatPkr, joinWaitlist, leaveWaitlist } from '../services/planService';
 import { CheckIcon, LoaderIcon } from './Icons';
 
@@ -7,6 +9,7 @@ interface PlansPageProps {
   userId: string;
   status: PlanStatus | null;
   plantCount: number;
+  payment: PaymentOverview | null; // null = could not be loaded, or no internet
   notice?: string | null;          // e.g. "Your Free plan allows 3 plants."
   onStatusChange: () => void;      // reload plan status after joining/leaving the waitlist
 }
@@ -31,9 +34,10 @@ const UsageBar: React.FC<{ label: string; used: number; limit: number | null }> 
   );
 };
 
-export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount, notice, onStatusChange }) => {
+export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount, payment, notice, onStatusChange }) => {
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [buying, setBuying] = useState<Plan | null>(null);
 
   if (!status) {
     return (
@@ -42,6 +46,10 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
   }
 
   const { plan: current, plans, scansUsedThisMonth, waitlistPlanId } = status;
+  const canPay = payment?.enabled === true;
+  const latest = payment?.latest;
+  const checking = latest?.status === 'pending';
+  const nameOf = (id: string) => plans.find(p => p.id === id)?.name ?? id;
 
   const handleJoin = async (p: Plan) => {
     setBusyPlan(p.id);
@@ -73,10 +81,24 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
         <div className="mb-6 p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-center">{notice}</div>
       )}
 
+      {latest && checking && (
+        <div role="status" className="mb-6 p-4 rounded-[20px] bg-sky-50 dark:bg-sky-900/20 text-sky-900 dark:text-sky-100">
+          <p className="font-bold">We're checking your payment</p>
+          <p className="mt-1 text-sm">{formatPkr(latest.amountPkr)} for {nameOf(latest.planId)}, transaction ID {latest.transactionId}. Your plan starts as soon as we find it in our account.</p>
+        </div>
+      )}
+      {latest?.status === 'rejected' && (
+        <div role="status" className="mb-6 p-4 rounded-[20px] bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200">
+          <p className="font-bold">We couldn't confirm your payment</p>
+          <p className="mt-1 text-sm">{latest.note ?? 'Please check the transaction ID and send it again.'}</p>
+        </div>
+      )}
+
       {/* Current usage */}
       <section className="mb-8 bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 p-5 space-y-4">
         <p className="font-semibold text-gray-800 dark:text-gray-100">
           You're on the <span className="text-green-700 dark:text-green-400">{current.name}</span> plan
+          {payment?.expiresAt && current.id !== 'free' && <span className="block text-sm font-normal text-gray-600 dark:text-gray-400">Paid until {formatDate(payment.expiresAt)}</span>}
         </p>
         <UsageBar label="Plants" used={plantCount} limit={current.plantLimit} />
         {/* Never show more scans than the limit (refused requests are not counted) */}
@@ -120,7 +142,15 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
                 ))}
               </ul>
               <div className="mt-6">
-                {isCurrent ? (
+                {canPay && p.pricePkr > 0 && (!isCurrent || payment?.expiresAt) ? (
+                  <button
+                    onClick={() => { setMessage(null); setBuying(p); }}
+                    disabled={checking}
+                    className={`w-full h-12 rounded-lg font-bold text-sm disabled:opacity-50 ${isPopular ? 'bg-indigo-600 text-[#F5F8F4] shadow-md hover:bg-indigo-700' : 'bg-green-600 text-white hover:bg-green-700'}`}
+                  >
+                    {isCurrent ? `Renew ${p.name}` : `Get ${p.name}`}
+                  </button>
+                ) : isCurrent ? (
                   <div className="w-full py-2.5 text-center rounded-lg bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 font-semibold text-sm">
                     Your current plan
                   </div>
@@ -149,9 +179,19 @@ export const PlansPage: React.FC<PlansPageProps> = ({ userId, status, plantCount
       {message && <p className="mt-6 text-center text-sm text-green-700 dark:text-green-400">{message}</p>}
 
       <p className="mt-8 text-center text-sm text-gray-500 dark:text-gray-400">
-        Paid plans are coming soon, with JazzCash, Easypaisa and card payments.
-        Join a waitlist and you'll be the first to know.
+        {canPay
+          ? 'Pay with JazzCash. No automatic charges: your plan ends on its date unless you renew.'
+          : "Paid plans are coming soon. Join a waitlist and you'll be the first to know."}
       </p>
+
+      {buying && payment && (
+        <PaymentSheet
+          plan={buying}
+          payment={payment}
+          onClose={() => setBuying(null)}
+          onSent={() => { setBuying(null); onStatusChange(); window.scrollTo(0, 0); }}
+        />
+      )}
     </div>
   );
 };

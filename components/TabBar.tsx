@@ -1,7 +1,7 @@
 import React from 'react';
+import type { Page } from '../types';
 import { CompassIcon, HomeIcon, PlusIcon, SparklesIcon, StoreIcon } from './Icons';
 
-type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 
 interface TabBarProps {
   currentPage: Page;

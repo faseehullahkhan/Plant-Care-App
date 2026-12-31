@@ -4,6 +4,10 @@ import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// Cloudflare Pages (sets CF_PAGES by itself) serves Peave from its own address;
+// GitHub Pages serves it from /Plant-Care-App/, so built files must point there.
+const BASE = process.env.CF_PAGES ? '/' : '/Plant-Care-App/';
+
 /** Lists every built file, so the service worker can save the whole app for offline use. */
 const precacheList = (): Plugin => ({
   name: 'peave-precache-list',
@@ -42,7 +46,7 @@ const contentSecurityPolicy = (): Plugin => ({
       ].join('; ');
       // First visit: fetch the login page together with the app instead of after it
       const login = Object.keys(ctx.bundle ?? {}).filter(f => /\/(AuthPage|passwordStrength)-[^/]+\.js$/.test(f))
-        .map(f => `    <link rel="modulepreload" crossorigin href="/Plant-Care-App/${f}" />\n`).join('');
+        .map(f => `    <link rel="modulepreload" crossorigin href="${BASE}${f}" />\n`).join('');
       return html
         .replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`)
         .replace('</head>', `${login}  </head>`);
@@ -52,8 +56,7 @@ const contentSecurityPolicy = (): Plugin => ({
 
 export default defineConfig(({ command }) => {
     return {
-      // GitHub Pages serves the site from /Plant-Care-App/, so built files must point there.
-      base: command === 'build' ? '/Plant-Care-App/' : '/',
+      base: command === 'build' ? BASE : '/',
       server: {
         port: 3000,
         host: '0.0.0.0',

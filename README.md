@@ -98,6 +98,23 @@ App name, tagline, Supabase settings and nursery search radius are in `config.ts
 - Fonts are part of the app (`fonts.css`). The popular plants in Explore are in `services/popularPlants.ts`.
 - Background music is made by the phone itself (`utils/ambientMusic.ts`), so there is no music file or licence.
 
+## Payments (JazzCash, no payment company)
+
+- Customers pay the owner's JazzCash Till ID (or number) and enter the transaction ID in Plans. The owner checks it in
+  the JazzCash app and approves it in Peave (profile picture -> Payments). The plan starts at once and ends on its date;
+  nothing is charged automatically. Two days after the end date the account goes back to Free, and plants are kept.
+- Rules are in `supabase/migrations/20270101120000_peave_payments.sql`; notifications in `supabase/functions/payment-notices/`
+  (new payment -> owner, approved/rejected -> customer, reminders 3 days, 1 day and 0 days before the end).
+- To become the owner, run once in the Supabase SQL Editor:
+  `insert into public.admins (user_id) select id from auth.users where email = 'YOUR EMAIL';`
+- The Till ID is entered in the app's Payments page. Payments stay closed (waitlist) until then.
+
+## Hosting
+
+GitHub Pages does not allow running an online business, so use Cloudflare Pages (free) once payments are open.
+Build command `npm run build`, output folder `dist`. The build notices Cloudflare by itself (`CF_PAGES`) and uses `/` as the address.
+After moving, add the new address in Supabase -> Authentication -> URL Configuration.
+
 ## Known limits (V1)
 
 - Supabase's built-in email sender allows only a few emails per hour. For a real launch, connect your own email provider (SMTP).

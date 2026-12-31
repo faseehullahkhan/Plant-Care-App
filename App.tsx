@@ -27,7 +27,8 @@ import { shrinkPhoto } from './utils/photo';
 import { hideSplash } from './utils/splash';
 import { LoaderIcon } from './components/Icons';
 import { healthChecksLeft, loadPlanStatus, loadSavedPlanStatus } from './services/planService';
-import { PlanStatus } from './types';
+import { Page, PaymentOverview, PlanStatus } from './types';
+import { formatDate, loadPaymentOverview } from './services/paymentService';
 
 // Everything except the garden is loaded separately, so the first screen opens fast.
 // The rest is fetched quietly right after, so later taps are instant too.
@@ -40,6 +41,7 @@ const pages = {
   plans: () => import('./components/PlansPage'),
   settings: () => import('./components/settings/SettingsPage'),
 };
+const AdminPayments = lazy(() => import('./components/AdminPayments').then(m => ({ default: m.AdminPayments }))); // owner only
 const AddPlantModal = lazy(() => pages.addPlant().then(m => ({ default: m.AddPlantModal })));
 const AIHealthCheckModal = lazy(() => pages.healthCheck().then(m => ({ default: m.AIHealthCheckModal })));
 const PlantDetailModal = lazy(() => pages.details().then(m => ({ default: m.PlantDetailModal })));
@@ -60,7 +62,6 @@ const OpeningDone = () => {
   return null;
 };
 
-type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 type SortOrder = 'default' | 'watering';
 
 // Helper function to convert File to base64 and get its mime type for the API
@@ -119,6 +120,7 @@ const App: React.FC = () => {
   const changeCount = useRef(0);                                       // goes up with every change
   const deletingIds = useRef(new Set<string>());
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [payment, setPayment] = useState<PaymentOverview | null>(null);
   const [plansNotice, setPlansNotice] = useState<string | null>(null);
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [isHealthCheckModalOpen, setHealthCheckModalOpen] = useState(false);
@@ -256,11 +258,21 @@ const App: React.FC = () => {
   const refreshPlanStatus = useCallback(() => {
     if (!userId) return;
     loadPlanStatus(userId).then(setPlanStatus).catch(err => console.warn('Could not load plan', err));
+    loadPaymentOverview().then(o => { if (userIdRef.current === userId) setPayment(o); }).catch(err => console.warn('Could not load payments', err));
   }, [userId]);
   useEffect(() => {
     setPlanStatus(userId ? loadSavedPlanStatus(userId) : null); // last known plan, until the newest arrives
+    setPayment(null);
     refreshPlanStatus();
   }, [userId, refreshPlanStatus]);
+  // Coming back to the app: a waiting payment may have been approved (or a new one sent to the owner)
+  const watchPayments = payment?.isAdmin || payment?.latest?.status === 'pending';
+  useEffect(() => {
+    if (!watchPayments) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshPlanStatus(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [watchPayments, refreshPlanStatus]);
 
   const goToPlans = useCallback((notice: string | null = null) => {
     setPlansNotice(notice);
@@ -617,6 +629,9 @@ const App: React.FC = () => {
     );
   }
   
+  const planEndsSoon = !!payment?.expiresAt && planStatus?.plan.id !== 'free' && payment.latest?.status !== 'pending'
+    && new Date(payment.expiresAt).getTime() - Date.now() < 4 * 24 * 60 * 60 * 1000;
+
   const renderPage = () => {
     switch(currentPage) {
         case 'dashboard':
@@ -631,10 +646,13 @@ const App: React.FC = () => {
                 userId={userId}
                 status={planStatus}
                 plantCount={plants.length}
+                payment={payment}
                 notice={plansNotice}
                 onStatusChange={refreshPlanStatus}
               />
             ) : null;
+        case 'payments':
+            return payment?.isAdmin ? <AdminPayments payment={payment} onChange={refreshPlanStatus} /> : renderDashboard();
         case 'settings':
             return <SettingsPage />;
         default:
@@ -657,10 +675,21 @@ const App: React.FC = () => {
         currentPage={currentPage}
         onNavigate={(page) => { setPlansNotice(null); setCurrentPage(page); }}
         today={todayWeather}
+        waitingPayments={payment?.isAdmin ? payment.waiting : null}
       />
       
       <main className="px-4 pt-9 pb-28 sm:px-6 sm:pt-8 lg:px-8 max-w-7xl mx-auto">
         <OfflineBar offline={!online || showingSaved} pendingCount={pending} />
+        {payment && payment.isAdmin && payment.waiting > 0 && currentPage !== 'payments' && (
+          <button onClick={() => setCurrentPage('payments')} className="mb-6 w-full text-left p-4 rounded-[20px] bg-green-600 text-white font-bold">
+            {payment.waiting} {payment.waiting === 1 ? 'payment' : 'payments'} to check. Open
+          </button>
+        )}
+        {currentPage === 'dashboard' && planEndsSoon && payment?.expiresAt && (
+          <button onClick={() => goToPlans()} className="mb-6 w-full text-left p-4 rounded-[20px] bg-amber-50 dark:bg-amber-900/30 text-amber-900 dark:text-amber-100 text-sm">
+            <span className="font-bold">Your {planStatus?.plan.name} plan {new Date(payment.expiresAt) > new Date() ? 'ends' : 'ended'} on {formatDate(payment.expiresAt)}.</span> Tap to renew. Your plants stay safe either way.
+          </button>
+        )}
         {syncError && (
           <div className="mb-6 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
             <span>

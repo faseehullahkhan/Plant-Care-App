@@ -3,20 +3,20 @@
 import React, { useState } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { CompassIcon, HomeIcon, LogoutIcon, MoonIcon, SettingsIcon, StoreIcon, ThemeSunIcon } from './Icons';
-import { User } from '../types';
+import { CompassIcon, HomeIcon, LogoutIcon, MoonIcon, SettingsIcon, StoreIcon, ThemeSunIcon, WalletIcon } from './Icons';
+import { Page, User } from '../types';
 import { APP_NAME, APP_TAGLINE } from '../config';
 import { LogoMark } from './Logo';
 import { MusicButton } from './MusicButton';
 import { WeatherArt } from './WeatherArt';
 import { weatherAdvice, type DayWeather } from '../supabase/functions/push-reminders/weatherRules';
 
-type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
 
 interface HeaderProps {
   onNavigate: (page: Page) => void;
   currentPage: Page;
   today: DayWeather | null;
+  waitingPayments: number | null; // null = not the owner
 }
 
 const NavLink: React.FC<{
@@ -39,7 +39,7 @@ const NavLink: React.FC<{
   );
 };
 
-const UserMenu: React.FC<{ user: User, onLogout: () => void, onNavigate: (page: Page) => void }> = ({ user, onLogout, onNavigate }) => {
+const UserMenu: React.FC<{ user: User, onLogout: () => void, onNavigate: (page: Page) => void, waitingPayments: number | null }> = ({ user, onLogout, onNavigate, waitingPayments }) => {
     const [isOpen, setIsOpen] = useState(false);
     const userInitial = user.name.charAt(0).toUpperCase();
 
@@ -77,6 +77,16 @@ const UserMenu: React.FC<{ user: User, onLogout: () => void, onNavigate: (page: 
                         <p className="text-sm font-medium text-gray-900 dark:text-gray-200 truncate">{user.name}</p>
                     </div>
                     <div className="py-1" role="none">
+                         {waitingPayments !== null && (
+                         <button
+                            onClick={() => handleNavigate('payments')}
+                            className="w-full text-left flex items-center gap-3 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700"
+                            role="menuitem"
+                        >
+                            <WalletIcon className="w-5 h-5" />
+                            <span>Payments{waitingPayments > 0 ? ` (${waitingPayments} to check)` : ''}</span>
+                        </button>
+                         )}
                          <button
                             onClick={() => handleNavigate('settings')}
                             className="w-full text-left flex items-center gap-3 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700"
@@ -100,7 +110,7 @@ const UserMenu: React.FC<{ user: User, onLogout: () => void, onNavigate: (page: 
     );
 };
 
-export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage, today }) => {
+export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage, today, waitingPayments }) => {
   const { theme, toggleTheme } = useTheme();
   const { currentUser, logout } = useAuth();
 
@@ -163,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, currentPage, today }
                   {currentPage === 'plans' ? 'Plans' : 'Upgrade'}
                 </button>
               )}
-              {currentUser && <UserMenu user={currentUser} onLogout={logout} onNavigate={onNavigate} />}
+              {currentUser && <UserMenu user={currentUser} onLogout={logout} onNavigate={onNavigate} waitingPayments={waitingPayments} />}
             </div>
           </div>
         </div>
