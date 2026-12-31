@@ -2,6 +2,7 @@
 // so they can be changed in the Supabase Table Editor without changing code.
 import { supabase } from '../lib/supabase';
 import { Plan, PlanStatus } from '../types';
+import { readJson, writeJson } from './offlineStore';
 
 interface PlanRow {
   id: string;
@@ -41,8 +42,13 @@ export const loadPlanStatus = async (userId: string): Promise<PlanStatus> => {
   const plan = plans.find(p => p.id === profileRes.data.plan) ?? plans[0];
   const scansUsedThisMonth = (usageRes.data ?? []).reduce((sum, row: { count: number }) => sum + row.count, 0);
 
-  return { plan, plans, scansUsedThisMonth, waitlistPlanId: waitlistRes.data?.plan_id ?? null };
+  const status: PlanStatus = { plan, plans, scansUsedThisMonth, waitlistPlanId: waitlistRes.data?.plan_id ?? null };
+  writeJson(`peave_plan_${userId}`, status);
+  return status;
 };
+
+/** The last plan status seen on this device, for when there's no internet. */
+export const loadSavedPlanStatus = (userId: string) => readJson<PlanStatus>(`peave_plan_${userId}`);
 
 export const joinWaitlist = async (userId: string, planId: string) => {
   const { error } = await supabase.from('waitlist').upsert({ user_id: userId, plan_id: planId });

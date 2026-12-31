@@ -68,6 +68,16 @@ App name, tagline, Supabase settings and nursery search radius are in `config.ts
   Supabase Vault (`push_vapid_private_key`, `push_cron_secret`), never in the code.
 - iPhone/iPad: notifications only work after "Add to Home Screen" (iOS 16.4 or newer). The app shows the steps.
 
+## Offline use
+
+- "My plants" (with photos), the plan and the last forecast are saved on the device, so Peave opens without internet.
+- Offline, people can still mark plants as watered/turned/repotted and edit notes, nicknames, spots and growth.
+  Changes wait on the device (`services/offlineStore.ts`) and are sent when the internet is back. If the same plant was
+  watered on another phone meanwhile, both records are kept.
+- Adding or deleting plants, AI, Explore and Nurseries need internet.
+- Logging out removes the saved data from the device.
+- Tailwind is built into the app (`tailwind.config.js`, `index.css`), not loaded from a CDN.
+
 ## Known limits (V1)
 
 - Supabase's built-in email sender allows only a few emails per hour. For a real launch, connect your own email provider (SMTP).

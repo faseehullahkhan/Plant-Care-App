@@ -1,9 +1,10 @@
 import React, { createContext, useState, useEffect, useContext, ReactNode, useCallback } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import { User } from '../types';
-import { supabase, PHOTO_BUCKET } from '../lib/supabase';
+import { supabase, AUTH_STORAGE_KEY, PHOTO_BUCKET } from '../lib/supabase';
 import { disablePush } from '../utils/push';
 import { uploadPhoto, getPhotoUrl } from '../services/plantsRepo';
+import { clearOfflineData, flushPending, pendingCount, readJson, writeJson } from '../services/offlineStore';
 import { APP_URL } from '../config';
 
 // Real accounts with Supabase Auth: passwords are hashed on Supabase's servers and never stored in the browser.
@@ -38,6 +39,24 @@ const friendly = (message: string) => {
   return message;
 };
 
+// The last logged-in user, kept so Peave opens straight away and without internet.
+// Only used while Supabase's own login is still on this device for the same person.
+const SAVED_USER_KEY = 'peave_saved_user';
+type SavedUser = Omit<User, 'avatarUrl'> & { avatarPath?: string | null };
+
+const readSavedUser = (): SavedUser | null => {
+  const saved = readJson<SavedUser>(SAVED_USER_KEY);
+  const login = readJson<{ user?: { id?: string } }>(AUTH_STORAGE_KEY);
+  return saved?.id && saved.id === login?.user?.id ? saved : null;
+};
+
+const toUser = async (s: SavedUser): Promise<User> => ({
+  id: s.id,
+  name: s.name,
+  email: s.email,
+  avatarUrl: s.avatarPath ? (await getPhotoUrl(s.avatarPath)) || undefined : undefined,
+});
+
 const dataUrlToBlob = async (dataUrl: string) => (await fetch(dataUrl)).blob();
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -48,6 +67,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Build our User object from the Supabase session + the profiles table
   const loadUser = useCallback(async (session: Session | null) => {
     if (!session?.user) {
+      localStorage.removeItem(SAVED_USER_KEY);
       setCurrentUser(null);
       return;
     }
@@ -58,16 +78,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       name: (authUser.user_metadata?.name as string) || 'Friend',
     };
     try {
-      const { data: profile } = await supabase
+      const { data: profile, error } = await supabase
         .from('profiles')
         .select('name, avatar_path')
         .eq('id', authUser.id)
         .maybeSingle();
-      setCurrentUser({
+      const saved = error ? readSavedUser() : null; // offline: keep the name and photo we already know
+      const user: SavedUser = saved ?? {
         ...basicUser,
         name: profile?.name || basicUser.name,
-        avatarUrl: profile?.avatar_path ? await getPhotoUrl(profile.avatar_path) : undefined,
-      });
+        avatarPath: profile?.avatar_path,
+      };
+      if (!error) writeJson(SAVED_USER_KEY, user);
+      setCurrentUser(await toUser(user));
     } catch (err) {
       console.error('Could not load your profile', err);
       setCurrentUser(basicUser); // still let the user in
@@ -78,8 +101,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // Never leave the app stuck on a blank screen: stop "loading" after 8 seconds no matter what
     const safety = setTimeout(() => setLoading(false), 8000);
     (async () => {
+      const saved = readSavedUser();
+      if (saved) {
+        // Open straight away with the known user; the login is checked right after
+        const { avatarPath: _avatarPath, ...user } = saved;
+        setCurrentUser(user);
+        setLoading(false);
+      }
       try {
-        const { data } = await supabase.auth.getSession();
+        const { data, error } = await supabase.auth.getSession();
+        // An expired login can't be renewed without internet: stay logged in until we're back online
+        if (!data.session && saved && error && isAuthRetryableFetchError(error)) {
+          setCurrentUser(await toUser(saved));
+          return;
+        }
         await loadUser(data.session);
       } catch (err) {
         console.error('Could not restore your login', err);
@@ -122,10 +157,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const logout = async () => {
+    const userId = currentUser?.id;
+    if (userId) {
+      await flushPending(userId).catch(() => null);
+      if (pendingCount(userId) > 0 && !window.confirm(
+        'Some changes to your plants are not saved online yet. If you log out now, they will be lost. Log out anyway?',
+      )) return;
+    }
     // This device should stop getting this person's plant reminders once they log out
     await disablePush().catch(err => console.warn('Could not turn off reminders on logout', err));
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) await supabase.auth.signOut({ scope: 'local' }); // offline: still log out this device
+    localStorage.removeItem(SAVED_USER_KEY);
     setCurrentUser(null);
+    if (userId) await clearOfflineData(userId);
   };
 
   const updateUser = async (name: string, email: string) => {

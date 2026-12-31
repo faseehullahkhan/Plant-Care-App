@@ -2,6 +2,7 @@
 // hour and keeps it in the "weather" table (see supabase/functions/push-reminders/weather.ts),
 // so the app never calls a weather service directly and it costs nothing.
 import { supabase } from '../lib/supabase';
+import { readJson, writeJson } from './offlineStore';
 import type { DayWeather } from '../supabase/functions/push-reminders/weatherRules';
 
 export type { DayWeather };
@@ -12,6 +13,9 @@ export const karachiDate = (d = new Date()) =>
 
 export const loadKarachiWeather = async (): Promise<{ days: DayWeather[]; updatedAt: string | null }> => {
   const { data, error } = await supabase.from('weather').select('days, updated_at').eq('city', 'Karachi').maybeSingle();
-  if (error || !data) return { days: [], updatedAt: null };
-  return { days: (data.days as DayWeather[] | null) ?? [], updatedAt: data.updated_at as string | null };
+  // Offline: the last saved forecast still covers today if it was loaded in the past few days
+  if (error || !data) return readJson<{ days: DayWeather[]; updatedAt: string | null }>('peave_weather') ?? { days: [], updatedAt: null };
+  const weather = { days: (data.days as DayWeather[] | null) ?? [], updatedAt: data.updated_at as string | null };
+  writeJson('peave_weather', weather);
+  return weather;
 };

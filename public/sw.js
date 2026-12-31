@@ -4,15 +4,23 @@
 // - Opens Peave when a notification is tapped
 // - Keeps the last loaded page so Peave still opens when the internet is down
 
-const CACHE = 'peave-shell-v2';
+const CACHE = 'peave-shell-v3';
+const PHOTOS = 'peave-photos-v1'; // the user's saved plant photos, managed by services/photoCache.ts
+const FONTS = 'peave-fonts-v1';
 const SCOPE = self.registration.scope; // e.g. https://faseehullahkhan.github.io/Plant-Care-App/
 
-// Save the main page straight away, so Peave opens offline even after the very first visit
+// Save the main page and its app files straight away, so Peave opens offline even after the very first visit
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(CACHE);
-      await cache.add(new Request(SCOPE, { cache: 'reload' }));
+      const page = await fetch(new Request(SCOPE, { cache: 'reload' }));
+      if (page.ok) {
+        const html = await page.clone().text();
+        const files = [...html.matchAll(/(?:src|href)="([^"]*\/assets\/[^"]+)"/g)].map((m) => new URL(m[1], SCOPE).href);
+        await cache.addAll([...new Set(files)]);
+        await cache.put(SCOPE, page);
+      }
     } catch {
       /* offline during install: it will be saved on the next visit */
     }
@@ -23,7 +31,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith('peave-') && ![CACHE, PHOTOS, FONTS].includes(k)).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -66,6 +74,23 @@ self.addEventListener('fetch', (event) => {
         cache.put(req, res.clone());
       }
       return res;
+    })());
+    return;
+  }
+
+  // Google Fonts: use the saved copy, and refresh the font list in the background
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith((async () => {
+      const cache = await caches.open(FONTS);
+      const cached = await cache.match(req);
+      if (cached && url.hostname === 'fonts.gstatic.com') return cached;
+      const fresh = fetch(req).then(async (res) => {
+        if (res.ok || res.type === 'opaque') await cache.put(req, res.clone());
+        return res;
+      });
+      if (!cached) return fresh;
+      event.waitUntil(fresh.catch(() => undefined));
+      return cached;
     })());
   }
 });

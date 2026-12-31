@@ -22,10 +22,13 @@ import { dayFor } from './supabase/functions/push-reminders/weatherRules';
 import { refreshPushSubscription } from './utils/push';
 import { getReminders, sendDueNotifications } from './utils/reminders';
 import * as plantsRepo from './services/plantsRepo';
+import * as offline from './services/offlineStore';
+import { useOnline } from './utils/useOnline';
+import { OfflineBar } from './components/OfflineBar';
 import { SetNewPasswordForm } from './components/auth/SetNewPasswordForm';
 import { LoaderIcon } from './components/Icons';
 import { PlansPage } from './components/PlansPage';
-import { loadPlanStatus } from './services/planService';
+import { loadPlanStatus, loadSavedPlanStatus } from './services/planService';
 import { PlanStatus } from './types';
 
 type Page = 'dashboard' | 'explore' | 'nurseries' | 'plans' | 'settings';
@@ -79,6 +82,13 @@ const App: React.FC = () => {
   const [syncError, setSyncError] = useState<string | null>(null);
   const plantsRef = useRef<Plant[]>([]);
   plantsRef.current = plants;
+  // Offline support (see services/offlineStore.ts)
+  const online = useOnline();
+  const [plantsOwner, setPlantsOwner] = useState<string | null>(null); // whose plants are on screen
+  const [showingSaved, setShowingSaved] = useState(false);             // could not reach the server
+  const [pending, setPending] = useState(0);                           // plants with unsent changes
+  const changeCount = useRef(0);                                       // goes up with every change
+  const deletingIds = useRef(new Set<string>());
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
   const [plansNotice, setPlansNotice] = useState<string | null>(null);
   const [isAddModalOpen, setAddModalOpen] = useState(false);
@@ -95,28 +105,85 @@ const App: React.FC = () => {
   // Load this user's plants from Supabase when they log in
   const userId = currentUser?.id;
   const userEmail = currentUser?.email;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
+  /** Send waiting changes, then load the newest plants. */
+  const syncPlants = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const refused = await offline.flushPending(userId);
+      if (refused) setSyncError(refused);
+      let loaded: Plant[];
+      let before: number;
+      do { // if the user changed something while we were loading, that copy is already old
+        before = changeCount.current;
+        loaded = await plantsRepo.loadPlants();
+      } while (before !== changeCount.current && userIdRef.current === userId);
+      if (userIdRef.current !== userId) return;
+      setPlants(offline.applyPending(userId, loaded.filter(p => !deletingIds.current.has(p.id))));
+      setPlantsOwner(userId);
+      setShowingSaved(false);
+    } finally {
+      if (userIdRef.current === userId) setPending(offline.pendingCount(userId));
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!userId || !userEmail) {
       setPlants([]); // logged out
+      setPlantsOwner(null);
+      setShowingSaved(false);
+      setPending(0);
       return;
     }
     let cancelled = false;
     (async () => {
       setPlantsLoading(true);
       setSyncError(null);
+      setPending(offline.pendingCount(userId));
+      // Show the garden saved on this device straight away, then refresh it from the internet
+      const saved = await offline.loadSavedPlants(userId);
+      if (cancelled) return;
+      if (saved) {
+        setPlants(offline.applyPending(userId, saved));
+        setPlantsOwner(userId);
+        setPlantsLoading(false);
+      }
       try {
         // One-time: move plants saved in this browser by the old offline version into the cloud
         await plantsRepo.importLocalPlants(userEmail).catch(err => console.warn('Import of old plants failed', err));
-        const loaded = await plantsRepo.loadPlants();
-        if (!cancelled) setPlants(loaded);
+        await syncPlants();
       } catch (err) {
-        if (!cancelled) setSyncError(err instanceof Error ? err.message : 'Could not load your plants.');
+        if (cancelled) return;
+        if (saved) setShowingSaved(true);
+        else setSyncError(err instanceof Error ? err.message : 'Could not load your plants.');
       } finally {
         if (!cancelled) setPlantsLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [userId, userEmail]);
+  }, [userId, userEmail, syncPlants]);
+
+  // Keep the copy on this device up to date
+  useEffect(() => {
+    if (userId && plantsOwner === userId) offline.savePlants(userId, plants);
+  }, [userId, plantsOwner, plants]);
+
+  // Back online (or back in the app): catch up. While something is waiting, also try every minute.
+  const needsSync = showingSaved || pending > 0;
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (!online) { wasOffline.current = true; return; }
+    if (!userId) return;
+    const sync = () => { syncPlants().catch(() => undefined); };
+    if (wasOffline.current) { wasOffline.current = false; sync(); refreshPlanStatus(); }
+    if (!needsSync) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(sync, 60 * 1000);
+    return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(timer); };
+  }, [online, userId, needsSync, syncPlants]);
 
   // Keep this device's push subscription saved for the logged-in user (browsers sometimes renew it)
   useEffect(() => {
@@ -135,8 +202,8 @@ const App: React.FC = () => {
     loadPlanStatus(userId).then(setPlanStatus).catch(err => console.warn('Could not load plan', err));
   }, [userId]);
   useEffect(() => {
-    if (userId) refreshPlanStatus();
-    else setPlanStatus(null);
+    setPlanStatus(userId ? loadSavedPlanStatus(userId) : null); // last known plan, until the newest arrives
+    refreshPlanStatus();
   }, [userId, refreshPlanStatus]);
 
   const goToPlans = useCallback((notice: string | null = null) => {
@@ -147,6 +214,10 @@ const App: React.FC = () => {
 
   // Open "Add plant", or explain the limit if the plan is full
   const openAddPlant = useCallback(() => {
+    if (!navigator.onLine) {
+      setSyncError('Adding a plant needs internet. Please try again when you are connected.');
+      return;
+    }
     const limit = planStatus?.plan.plantLimit;
     if (planStatus && limit !== null && limit !== undefined && plantsRef.current.length >= limit) {
       goToPlans(`Your ${planStatus.plan.name} plan allows ${limit} plants. Upgrade to add more.`);
@@ -157,20 +228,32 @@ const App: React.FC = () => {
 
   /**
    * Change one plant: update the screen straight away, then save to the database.
-   * If saving fails, show a message and put the old values back.
+   * Without internet the change waits on this device and is sent later.
    */
   const changePlant = useCallback((plantId: string, compute: (p: Plant) => Partial<Plant>) => {
     const before = plantsRef.current.find(p => p.id === plantId);
-    if (!before) return;
+    if (!before || !userId) return;
     const changes = compute(before);
+    changeCount.current++;
     const apply = (list: Plant[]) => list.map(p => (p.id === plantId ? { ...p, ...changes } : p));
     setPlants(apply);
     setDetailedPlant(prev => (prev && prev.id === plantId ? { ...prev, ...changes } : prev));
+
+    if (offline.queueChange(userId, plantId, changes)) {
+      if (!navigator.onLine) { setPending(offline.pendingCount(userId)); return; }
+      offline.flushPending(userId).then(refused => {
+        if (userIdRef.current !== userId) return;
+        setPending(offline.pendingCount(userId));
+        if (refused) { setSyncError(refused); syncPlants().catch(() => undefined); }
+      });
+      return;
+    }
+    // This browser can't store changes: save directly, and undo if that fails
     plantsRepo.updatePlant(plantId, changes).catch(err => {
       setSyncError(err instanceof Error ? err.message : 'Could not save your change.');
       setPlants(list => list.map(p => (p.id === plantId ? before : p)));
     });
-  }, []);
+  }, [userId, syncPlants]);
 
   const handleHealthCheck = useCallback(async (plant: Plant, imageFile: File) => {
     setSelectedPlant(plant);
@@ -247,7 +330,8 @@ const App: React.FC = () => {
         notes: '',
       }, imageFile);
 
-      setPlants(prevPlants => [...prevPlants, newPlant]);
+      changeCount.current++;
+      setPlants(prevPlants => [...prevPlants.filter(p => p.id !== newPlant.id), newPlant]);
       setAddModalOpen(false);
       playSuccess();
       refreshPlanStatus();
@@ -299,13 +383,22 @@ const App: React.FC = () => {
   const handleDeletePlant = useCallback((plantId: string) => {
     const plant = plantsRef.current.find(p => p.id === plantId);
     if (!plant) return;
+    changeCount.current++;
+    deletingIds.current.add(plantId);
     setPlants(prev => prev.filter(p => p.id !== plantId));
-    plantsRepo.deletePlant(plant).catch(err => {
+    plantsRepo.deletePlant(plant).then(() => {
+      if (!userId) return;
+      offline.dropChanges(userId, plantId);
+      setPending(offline.pendingCount(userId));
+    }).catch(err => {
       setSyncError(err instanceof Error ? err.message : 'Could not delete the plant.');
-      setPlants(prev => [...prev, plant]);
+      setPlants(prev => [...prev.filter(p => p.id !== plantId), plant]);
+    }).finally(() => {
+      changeCount.current++;
+      deletingIds.current.delete(plantId);
     });
     playDelete();
-  }, []);
+  }, [userId]);
 
   const handleAddGrowthEntry = useCallback((plantId: string, entry: Omit<GrowthEntry, 'id'>) => {
     const newEntry: GrowthEntry = { id: crypto.randomUUID(), ...entry };
@@ -475,6 +568,7 @@ const App: React.FC = () => {
       />
       
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+        <OfflineBar offline={!online || showingSaved} pendingCount={pending} />
         {syncError && (
           <div className="mb-6 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
             <span>

@@ -2,6 +2,7 @@
 // Row Level Security in the database makes sure each user only ever sees their own plants.
 import { supabase, PHOTO_BUCKET } from '../lib/supabase';
 import { GrowthEntry, Plant, PlantSpot } from '../types';
+import { getSavedPhoto, prunePlantPhotos, savePhoto } from './photoCache';
 
 const SIGNED_URL_SECONDS = 60 * 60 * 24; // photo links last one day, then the app asks for fresh ones
 
@@ -92,6 +93,9 @@ const fail = (action: string, error: unknown): never => {
   throw new Error(`Could not ${action}. Please check your internet connection and try again.`);
 };
 
+/** The database understood the request and said no, so sending it again won't help. */
+export class RefusedError extends Error {}
+
 const currentUserId = async () => {
   const { data } = await supabase.auth.getUser();
   if (!data.user) throw new Error('Please log in again.');
@@ -110,26 +114,43 @@ export const uploadPhoto = async (file: Blob, prefix = 'plant'): Promise<string>
 };
 
 export const getPhotoUrl = async (path: string): Promise<string> => {
+  const saved = await getSavedPhoto(path);
+  if (saved) return saved;
   const { data, error } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
   if (error) {
     console.warn('Could not load photo', error);
     return '';
   }
+  void savePhoto(path, data.signedUrl);
   return data.signedUrl;
 };
 
 export const loadPlants = async (): Promise<Plant[]> => {
+  // Without a valid login the database answers "no plants" instead of an error
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) fail('load your plants', 'no login right now');
+
   const { data, error } = await supabase.from('plants').select('*').order('created_at', { ascending: true });
   if (error) fail('load your plants', error);
   const rows = (data ?? []) as PlantRow[];
 
-  // Get all photo links in one request
-  const paths = rows.map(r => r.photo_path).filter((p): p is string => !!p);
+  // Use photos saved on this device; get links for the rest in one request
+  const allPaths = rows.map(r => r.photo_path).filter((p): p is string => !!p);
   const urls = new Map<string, string>();
+  await Promise.all(allPaths.map(async p => {
+    const saved = await getSavedPhoto(p);
+    if (saved) urls.set(p, saved);
+  }));
+  const paths = allPaths.filter(p => !urls.has(p));
   if (paths.length) {
     const { data: signed } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(paths, SIGNED_URL_SECONDS);
-    signed?.forEach(s => { if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl); });
+    signed?.forEach(s => {
+      if (!s.path || !s.signedUrl) return;
+      urls.set(s.path, s.signedUrl);
+      void savePhoto(s.path, s.signedUrl);
+    });
   }
+  void prunePlantPhotos(allPaths);
   return rows.map(r => rowToPlant(r, r.photo_path ? urls.get(r.photo_path) ?? '' : ''));
 };
 
@@ -148,11 +169,24 @@ export const addPlant = async (plant: Omit<Plant, 'id' | 'imageUrl'>, photo?: Bl
   return rowToPlant(data as PlantRow, photoPath ? await getPhotoUrl(photoPath) : '');
 };
 
+/** One plant as it is online now, or null if it was deleted. */
+export const getPlant = async (id: string): Promise<Plant | null> => {
+  const { data, error } = await supabase.from('plants').select('*').eq('id', id).maybeSingle();
+  if (error) fail('load the plant', error);
+  return data ? rowToPlant(data as PlantRow) : null;
+};
+
 export const updatePlant = async (id: string, changes: Partial<Plant>): Promise<void> => {
   const row = plantToRow(changes);
   if (Object.keys(row).length === 0) return;
-  const { error } = await supabase.from('plants').update(row).eq('id', id);
-  if (error) fail('save your change', error);
+  const { error, status } = await supabase.from('plants').update(row).eq('id', id);
+  if (!error) return;
+  // 4xx = the database refused it. Login (401), timeout (408) and rate limit (429) can work later.
+  if (status >= 400 && status < 500 && ![401, 408, 429].includes(status)) {
+    console.error('Change refused:', error);
+    throw new RefusedError('One of your changes could not be saved, so it was undone.');
+  }
+  fail('save your change', error);
 };
 
 export const deletePlant = async (plant: Plant): Promise<void> => {
